@@ -164,7 +164,7 @@ async function applySuccessfulPayment(payment, evidence) {
       await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${locked.invoiceId} FOR UPDATE`;
       const invoiceBefore = await tx.invoice.findUniqueOrThrow({ where: { id: locked.invoiceId } });
       balanceBefore = money(invoiceBefore.balanceDue);
-      if (locked.method === 'stripe' && ['paid', 'void'].includes(invoiceBefore.status)) {
+      if (['stripe', 'safepay_sandbox'].includes(locked.method) && ['paid', 'void'].includes(invoiceBefore.status)) {
         balanceAfter = balanceBefore;
       } else {
         allocation = await allocatePaymentToInvoice(locked.invoiceId, locked.amount, tx);

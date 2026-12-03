@@ -19,7 +19,7 @@ export function BillingInvoiceDetailsPage() {
     <>
       <Link className="back" to="/billing/invoices"><ArrowLeft size={16} /> Invoices</Link>
       <PageHeader
-        eyebrow={inv.invoiceNumber}
+        eyebrow={inv.radiusUsername?.startsWith('safepay-demo-') ? `${inv.invoiceNumber} · Safepay Test Mode` : inv.invoiceNumber}
         title={`Invoice for ${inv.customerName || `customer #${inv.customerId}`}`}
         description={`${inv.dealerName || 'Direct customer'} · ${inv.city || 'Unknown city'} · ${inv.packageName || 'No package'} · Due ${new Date(inv.dueAt).toLocaleDateString()}`}
         actions={<StatusBadge value={inv.status} />}
@@ -70,7 +70,7 @@ export function BillingInvoiceDetailsPage() {
               {(inv.payments || []).map((p) => (
                 <tr key={p.id}>
                   <td>{p.paymentNumber}</td>
-                  <td>{p.method}</td>
+                  <td>{p.method === 'safepay_sandbox' ? 'Safepay (Test Mode)' : p.method}</td>
                   <td>Rs {p.amount}</td>
                   <td><StatusBadge value={p.status} /></td>
                   <td>{new Date(p.createdAt).toLocaleString()}</td>

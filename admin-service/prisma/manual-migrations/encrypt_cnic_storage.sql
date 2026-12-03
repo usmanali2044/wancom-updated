@@ -1,0 +1,1 @@
+ALTER TABLE dealers MODIFY cnic VARCHAR(128) NULL;

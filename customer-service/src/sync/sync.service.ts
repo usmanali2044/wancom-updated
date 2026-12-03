@@ -1,3 +1,4 @@
+import { customerCnic, normalizeCnic } from '../privacy/cnic';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Sas4Client } from '../sas4/sas4.client';
@@ -44,7 +45,7 @@ export class SyncService {
       phone: data.phone ? String(data.phone) : null,
       address: data.address || null,
       city: data.city || null,
-      cnic: data.national_id || null,
+      ...customerCnic(normalizeCnic(String(data.national_id ?? ''))),
       packageId: pkg?.id ?? existing?.packageId ?? null,
       sas4Enabled: enabled,
       status,

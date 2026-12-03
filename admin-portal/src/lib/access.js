@@ -1,4 +1,5 @@
 export const roleAccess = {
+  companyDashboard: ['super_admin'],
   dashboard: ['super_admin', 'admin', 'manager', 'finance', 'noc', 'support', 'technician', 'dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'],
   customers: ['super_admin', 'admin', 'manager', 'finance', 'noc', 'dealer_owner', 'dealer_admin'],
   feedback: ['super_admin', 'admin', 'manager', 'support', 'support_staff'],

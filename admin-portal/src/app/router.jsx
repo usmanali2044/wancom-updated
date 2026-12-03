@@ -1,3 +1,4 @@
+import { PasswordSetupPage } from '../pages/PasswordSetupPage.jsx';
 import { ConnectionHome } from '../pages/ConnectionHome.jsx';
 import { ConnectionApplicationPage } from '../pages/ConnectionApplicationPage.jsx';
 import { ConnectionCoveragePage } from '../pages/ConnectionCoveragePage.jsx';
@@ -8,6 +9,7 @@ import { useAuthStore } from '../stores/authStore.js';
 import { DashboardLayout } from '../layouts/DashboardLayout.jsx';
 import { LoginPage } from '../pages/LoginPage.jsx';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
+import { CompanyDashboardPage } from '../pages/CompanyDashboardPage.jsx';
 import { CustomersPage } from '../pages/CustomersPage.jsx';
 import { CustomerDetailsPage } from '../pages/CustomerDetailsPage.jsx';
 import { StaffUsersPage } from '../pages/StaffUsersPage.jsx';
@@ -60,15 +62,22 @@ function RoleRoute({ area, areas, children }) {
   const allowed = Array.isArray(areas) ? areas.some((item) => canAccess(role, item)) : canAccess(role, area);
   return allowed ? children : <Navigate to="/dashboard" replace />;
 }
+function StaffHome() {
+  const role = useAuthStore((s) => s.staff?.role);
+  return canAccess(role, 'companyDashboard') ? <CompanyDashboardPage/> : <DashboardPage/>;
+}
+
 export const router = createBrowserRouter([
   { path: '/', element: <ConnectionHome/> },
+  { path: '/set-password', element: <PasswordSetupPage/> },
   { path: '/apply/:packageId?', element: <ConnectionCoveragePage/> },
   { path: '/apply/:packageId?/details', element: <ConnectionApplicationPage/> },
   { element: <SessionGate/>, children: [
   { path: '/login', element: <LoginPage/> },
   { path: '/dealer/login', element: <LoginPage dealerPortal/> },
   { element: <Protected/>, children: [{ element: <DashboardLayout/>, children: [
-    { path: '/dashboard', element: <DashboardPage/> },
+    { path: '/dashboard', element: <StaffHome/> },
+    { path: '/overview', element: <RoleRoute area="companyDashboard"><DashboardPage/></RoleRoute> },
     { path: '/dealer/dashboard', element: <DashboardPage/> },
     { path: '/customers', element: <RoleRoute area="customers"><CustomersPage/></RoleRoute> },
     { path: '/customers/:id', element: <RoleRoute area="customers"><CustomerDetailsPage/></RoleRoute> },

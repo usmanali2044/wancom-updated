@@ -4,7 +4,7 @@ import { api } from './api.js';
 const currency = new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 });
 export const rupees = (value) => `PKR ${currency.format(Number(value))}`;
 export const speed = (kbps) => Math.round(kbps / 1024);
-export const firstBill = (plan) => Number(plan.pricePkr) + Number(plan.installationFeePkr);
+export const firstBill = (plan) => plan.firstInvoicePkr ?? (Number(plan.pricePkr) + Number(plan.installationFeePkr));
 export const planTerm = (plan) => plan.durationMonths === 1 ? 'Monthly fee' : `Every ${plan.durationMonths} months`;
 export const coverageCities = ['Islamabad', 'Rawalpindi', 'Karachi'];
 

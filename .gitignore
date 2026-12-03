@@ -34,6 +34,9 @@ __pycache__/
 
 # Local subscriber data, exports and generated research files
 /customer.sql
+/wancom-database.sql
+/wancom-private.json
+.Rhistory
 /billing-service/sql/billing.sql
 /cache/*.csv
 /cache/artifacts_cdn/

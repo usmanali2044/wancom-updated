@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { branchBillingRouter } from './branch-billing.routes.js';
 import { asyncHandler } from '../../lib/async-handler.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { requirePermission, scopedCities, scopedDealerIds, scopedBranchIds } from '../../middleware/auth.js';
+import { customerService } from '../../integrations/customer-service.client.js';
 import { billingHeaders, billingService } from '../../integrations/billing-service.client.js';
 
 export const billingRouter = Router();
@@ -63,6 +65,24 @@ billingRouter.get('/reports/payment-status', requirePermission('billing_reports'
   const { data } = await billingService.get('/internal/reports/payment-status', {
     headers: billingHeaders(req.user, req.headers['x-request-id']),
     params: forwardQuery(req.query),
+  });
+  res.json(data);
+}));
+
+billingRouter.get('/reports/next-month-bill', requirePermission('billing_reports', 'read'), asyncHandler(async (req, res) => {
+  const email = z.string().trim().toLowerCase().email().max(120).safeParse(req.query.email);
+  if (!email.success) return res.status(400).json({ message: 'Enter a valid customer email.' });
+  const dealerIds = scopedDealerIds(req.user);
+  if (req.user.role === 'dealer_owner' && !dealerIds.length) {
+    return res.status(403).json({ message: 'No dealer is assigned to your account.' });
+  }
+  const { data } = await customerService.get('/customers/next-month-bill', {
+    params: {
+      email: email.data,
+      cities: scopedCities(req.user).join(','),
+      dealerIds: dealerIds.join(','),
+      branchIds: scopedBranchIds(req.user).join(','),
+    },
   });
   res.json(data);
 }));

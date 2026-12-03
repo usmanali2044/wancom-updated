@@ -62,7 +62,11 @@ export function DashboardLayout() {
   const fieldPortal = staff?.role === 'technician';
   const home = fieldPortal ? '/technician-jobs' : dealerPortal ? '/dealer/dashboard' : '/dashboard';
   const portal = fieldPortal ? 'Technician portal' : dealerPortal ? 'Dealer portal' : staff?.role === 'manager' ? 'Branch portal' : 'Staff portal';
+  const superAdmin = canAccess(staff?.role, 'companyDashboard');
   const groups = (fieldPortal ? [['Field operations', [['/technician-jobs', 'My jobs', 'technician', 'technicianJobs']]]] : dealerPortal ? dealerNavigation(staff.dealerId) : staffNavigation)
+    .map(([name, links]) => [name, superAdmin && name === 'Subscribers'
+      ? [['/dashboard', 'Dashboard', 'reports', 'companyDashboard'], ['/overview', 'Overview', 'overview', 'dashboard'], ...links.slice(1)]
+      : links])
     .map(([name, links]) => [name, links.filter(([, , , area]) => canAccess(staff?.role, area))])
     .filter(([, links]) => links.length);
   const activePage = groups.flatMap(([, links]) => links)

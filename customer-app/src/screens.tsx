@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Linking, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, mbps, signOut, statusHint, statusLabel } from './lib/api';
 import { refreshBilling } from './lib/billing';
+import type { PackageInfo } from './store/auth';
 import { useUi } from './store/ui';
 import { Theme } from './theme';
 import { BrandMark, Btn, Card, Field, Screen, StatRing } from './ui';
@@ -21,6 +22,18 @@ const dueDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', dat
 const formatDate = (date?: string | null) => date ? dueDate.format(new Date(date)) : '—';
 const getBill = async () => (await api.get('/api/customer/me/bill')).data;
 
+function PlanPrice({ t, plan }: { t: Theme; plan: PackageInfo }) {
+  const discount = plan.discount;
+  const period = (plan.durationMonths ?? 1) === 1 ? '/month' : ` / ${plan.durationMonths} months`;
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
+    {discount ? <>
+      <Text style={{ color: t.muted, textDecorationLine: 'line-through' }}>{formatPkr(plan.pricePkr)}</Text>
+      <Text style={{ color: t.accent, fontWeight: '700' }}>{discount.type === 'percentage' ? `${discount.value}% off` : `${formatPkr(discount.amountPkr)} off`}</Text>
+    </> : null}
+    <Text style={{ color: t.text, fontWeight: '800' }}>{formatPkr(plan.netPricePkr ?? plan.pricePkr)}{period}</Text>
+  </View>;
+}
+
 function AccountState({ t, label, value, tone }: { t: Theme; label: string; value: string; tone?: string }) {
   return <View style={accountStyles.state}>
     <Text style={{ color: t.muted, fontSize: 12, fontWeight: '700' }}>{label}</Text>
@@ -32,7 +45,7 @@ export function HomeScreen({ t }: { t: Theme }) {
   const account = useMe();
   const me = account.data;
   const go = useUi((s) => s.go);
-  const bill = useQuery({ queryKey: ['bill'], queryFn: getBill });
+  const bill = useQuery({ queryKey: ['bill'], queryFn: getBill, refetchInterval: 10000 });
   const speed = useQuery({
     queryKey: ['speed'],
     queryFn: async () => (await api.get('/api/customer/me/speed-tests')).data,
@@ -84,7 +97,7 @@ export function HomeScreen({ t }: { t: Theme }) {
             </View> : null}
           </View>
           <Text style={[accountStyles.sectionTitle, { color: t.text }]}>{me?.package ? mbps(me.package.downloadKbps) : '—'}</Text>
-          {me?.package ? <Text style={{ color: t.muted }}>{me.package.name} · {formatPkr(me.package.pricePkr)}</Text> : null}
+          {me?.package ? <><Text style={{ color: t.muted }}>{me.package.name}</Text><PlanPrice t={t} plan={me.package} /></> : null}
           <View style={[accountStyles.stateGrid, { borderColor: t.border }]}>
             <AccountState t={t} label="PPPoE session" value={me?.isOnline == null ? '—' : me.isOnline ? 'Online' : 'Offline'} tone={me?.isOnline ? t.accent : t.text} />
             <AccountState t={t} label="Subscription expiry" value={firstInvoice ? 'After activation' : formatDate(me?.expiresAt)} />
@@ -277,12 +290,12 @@ export function PackageScreen({ t }: { t: Theme }) {
   const pendingFor = (packageId: number) => (requests.data ?? []).find((request: any) => request.status === 'pending' && request.requestedPackageId === packageId);
   const confirmPackage = (p: any) => Alert.alert(
     p.downloadKbps > (me?.package?.downloadKbps ?? 0) ? 'Confirm package upgrade' : 'Confirm package downgrade',
-    `Current: ${me?.package?.name ?? 'None'}\nRequested: ${p.name}\nMonthly package: Rs ${p.pricePkr}\nInstallation fee: Rs 0 (existing subscriber)\n\nAny selected discount will appear after staff approval.`,
+    `Current: ${me?.package?.name ?? 'None'}\nRequested: ${p.name}\nMonthly package: Rs ${p.netPricePkr ?? p.pricePkr}\nInstallation fee: Rs 0 (existing subscriber)\n\nAny selected discount will appear after staff approval.`,
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm & send', onPress: () => up.mutate(p.id) }],
   );
   const confirmRenewal = () => Alert.alert(
     'Confirm renewal request',
-    `Package: ${me?.package?.name ?? 'Current package'}\nMonthly package: Rs ${me?.package?.pricePkr ?? 0}\nInstallation fee: Rs 0 (existing subscriber)\n\nSend this request to WANCOM staff?`,
+    `Package: ${me?.package?.name ?? 'Current package'}\nMonthly package: Rs ${me?.package?.netPricePkr ?? me?.package?.pricePkr ?? 0}\nInstallation fee: Rs 0 (existing subscriber)\n\nSend this request to WANCOM staff?`,
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm & send', onPress: () => renewal.mutate() }],
   );
   return (
@@ -291,17 +304,15 @@ export function PackageScreen({ t }: { t: Theme }) {
         <Card t={t} tone="mint">
           <Text style={{ color: t.muted, fontWeight: '800' }}>Current package</Text>
           <Text style={{ color: t.text, fontSize: 26, fontWeight: '900' }}>{mbps(me?.package?.downloadKbps)}</Text>
-          <Text style={{ color: t.text }}>{me?.package?.name} · Rs {me?.package?.pricePkr}</Text>
-          {me?.activeDiscount ? <Text style={{ color: t.accent, marginTop: 5 }}>Discount: {me.activeDiscount.name}</Text> : null}
+          {me?.package ? <><Text style={{ color: t.text }}>{me.package.name}</Text><PlanPrice t={t} plan={me.package} /></> : null}
           <Btn t={t} label="Request renewal" loading={renewal.isPending} onPress={confirmRenewal} />
         </Card>
         {(pkgs.data ?? []).map((p: any) => (
           <Card t={t} key={p.id}>
             <Text style={{ color: t.text, fontWeight: '800' }}>{p.name}</Text>
             <Text style={{ color: t.muted }}>{mbps(p.downloadKbps)} down · {mbps(p.uploadKbps)} up</Text>
-            <Text style={{ color: t.text }}>Rs {p.pricePkr}/month</Text>
+            <PlanPrice t={t} plan={p} />
             <Text style={{ color: t.muted }}>Installation: Rs 0 for existing customers · New connection fee Rs {p.installationFeePkr}</Text>
-            {(p.discounts ?? []).map((discount: any) => <Text key={discount.id} style={{ color: t.accent }}>{discount.name}: {discount.type === 'percentage' ? `${discount.value}%` : `Rs ${discount.value}`} off</Text>)}
             <Btn
               t={t}
               label={me?.package?.id === p.id ? 'Current package' : pendingFor(p.id) ? 'Request pending' : p.downloadKbps > (me?.package?.downloadKbps ?? 0) ? 'Request upgrade' : 'Request downgrade'}
@@ -678,15 +689,21 @@ export function BillScreen({ t }: { t: Theme }) {
       if (checkoutKey.current?.invoiceId !== payInvoiceId) {
         checkoutKey.current = { invoiceId: payInvoiceId, key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}` };
       }
-      const { data } = await api.post('/api/customer/me/stripe-checkout', {
-        invoiceId: payInvoiceId, idempotencyKey: checkoutKey.current.key,
-      });
-      if (typeof data.url !== 'string' || !data.url.startsWith('https://checkout.stripe.com/')) {
-        throw new Error('Invalid Stripe Checkout address');
+      const safepay = capabilities.data?.safepayInvoiceId === payInvoiceId;
+      const { data } = safepay
+        ? await api.post('/api/customer/me/safepay-checkout', { invoiceId: payInvoiceId })
+        : await api.post('/api/customer/me/stripe-checkout', { invoiceId: payInvoiceId, idempotencyKey: checkoutKey.current.key });
+      const expectedHost = safepay ? 'https://sandbox.api.getsafepay.com/embedded/' : 'https://checkout.stripe.com/';
+      if (typeof data.url !== 'string' || !data.url.startsWith(expectedHost)) {
+        throw new Error('Invalid checkout address');
       }
       useUi.setState({ checkoutReturn: null, billingRefreshUntil: 0 });
       checkoutPending.current = payInvoiceId;
-      await Linking.openURL(data.url);
+      if (Platform.OS === 'android' && NativeModules.CheckoutBrowser) {
+        await NativeModules.CheckoutBrowser.open(data.url);
+      } else {
+        await Linking.openURL(data.url);
+      }
     },
     onError: (error: any) => {
       checkoutPending.current = null;
@@ -702,7 +719,7 @@ export function BillScreen({ t }: { t: Theme }) {
   const invoices = useQuery({
     queryKey: ['invoices'],
     queryFn: async () => (await api.get('/api/customer/me/invoices')).data,
-    refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : false,
+    refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : 10000,
   });
   const payments = useQuery({
     queryKey: ['payments'],
@@ -715,7 +732,13 @@ export function BillScreen({ t }: { t: Theme }) {
   });
   const verification = useQuery({
     queryKey: ['checkout-invoice', invoiceId],
-    queryFn: async () => (await api.get(`/api/customer/me/invoices/${invoiceId}`)).data,
+    queryFn: async () => {
+      if (capabilities.data?.safepayInvoiceId === invoiceId) {
+        const { data } = await api.post('/api/customer/me/safepay-verify', { invoiceId });
+        if (data.paid) void queryClient.invalidateQueries({ queryKey: ['bill'] });
+      }
+      return (await api.get(`/api/customer/me/invoices/${invoiceId}`)).data;
+    },
     enabled: invoiceId != null,
     refetchInterval: ({ state }) => Date.now() < billingRefreshUntil && state.data?.status !== 'paid' ? 2000 : false,
   });
@@ -724,7 +747,8 @@ export function BillScreen({ t }: { t: Theme }) {
   const openInvoice = b?.openInvoice || (invoices.data?.items || []).find((i: any) => ['issued', 'partial', 'overdue'].includes(i.status));
   const hasConfirmedBill = b?.estimate === false;
   const payable = hasConfirmedBill ? b.payablePkr : null;
-  const canPay = openInvoice?.id && Number(openInvoice.balanceDue) > 0 && capabilities.data?.stripeTestMode;
+  const safepayDemo = openInvoice?.id != null && capabilities.data?.safepayInvoiceId === openInvoice.id;
+  const canPay = openInvoice?.id && Number(openInvoice.balanceDue) > 0 && (safepayDemo || capabilities.data?.stripeTestMode);
   let paymentState: { title: string; detail: string; tone: string } | null = null;
 
   if (checkoutReturn) {
@@ -763,7 +787,7 @@ export function BillScreen({ t }: { t: Theme }) {
           <BillLine t={t} label="Due date" value={formatDate(openInvoice.dueAt)} />
           {openInvoice.onboardingCustomerId ? <Text style={{ color: t.muted }}>Full first payment is required for activation.</Text> : null}
           {canPay ? <View style={{ marginTop: 12 }}>
-            <Btn t={t} label="Open Stripe test checkout" loading={checkout.isPending}
+            <Btn t={t} label={safepayDemo ? 'Pay with Safepay (Test Mode)' : 'Open Stripe test checkout'} loading={checkout.isPending}
               disabled={invoiceId === openInvoice.id && checkingPayment && checkoutReturn?.outcome !== 'cancelled'}
               onPress={() => checkout.mutate(openInvoice.id)} />
           </View> : !capabilities.isPending ? <Text style={{ color: t.muted, marginTop: 10 }}>Contact your WANCOM branch for payment options.</Text> : null}
@@ -794,7 +818,7 @@ export function BillScreen({ t }: { t: Theme }) {
         {(payments.data?.items || []).slice(0, 6).map((p: any) => (
           <View key={p.id} style={{ marginBottom: 8 }}>
             <Text style={{ color: t.text, fontWeight: '700' }}>{formatPkr(p.amount)} · {p.status}</Text>
-            <Text style={{ color: t.muted }}>{p.paymentNumber} · {p.method}</Text>
+            <Text style={{ color: t.muted }}>{p.paymentNumber} · {p.method === 'safepay_sandbox' ? 'Safepay (Test Mode)' : p.method}</Text>
           </View>
         ))}
         {!payments.data?.items?.length ? <Text style={{ color: t.muted }}>{payments.isError ? 'Payment history unavailable.' : payments.isPending ? 'Loading payments…' : 'No payments yet.'}</Text> : null}

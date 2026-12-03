@@ -10,7 +10,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { serviceAccessDeadline } from './service-access';
 
 const bytesPerMiB = 1024 ** 2;
-const usernamePattern = /^[a-z0-9._-]{3,80}$/i;
+const usernamePattern = /^[a-z0-9._+-]{1,80}$/i;
+const radiusIdentity = (username: string) => ({ OR: [{ radiusUsername: username }, { radiusUsername: null, username }] });
 const sessionPattern = /^[a-z0-9._:-]{1,128}$/i;
 const maxCounter = 2n ** 64n - 1n;
 
@@ -62,8 +63,8 @@ export class NetworkService {
     const { username, password } = body;
     if (typeof username !== 'string' || !usernamePattern.test(username) || typeof password !== 'string' ||
         !password || Buffer.byteLength(password) > 72) return { accepted: false };
-    const customer = await this.prisma.customer.findUnique({
-      where: { username: username.toLowerCase() },
+    const customer = await this.prisma.customer.findFirst({
+      where: radiusIdentity(username.toLowerCase()),
       include: { package: true, radiusProfile: true, connectionRequest: { select: { activatedAt: true } } },
     });
     if (customer?.status !== 'active' || (customer.connectionRequest && !customer.connectionRequest.activatedAt) || !customer.expiresAt || !customer.package?.isActive || !customer.radiusProfile ||
@@ -99,7 +100,7 @@ export class NetworkService {
     const startedAt = new Date(now.getTime() - duration * 1000);
     const stoppedAt = ['Stop', '2'].includes(String(body.status)) ? now : null;
     const framedIp = typeof body.framedIp === 'string' && isIP(body.framedIp) ? body.framedIp : null;
-    const customer = await this.prisma.customer.findUnique({ where: { username: body.username.toLowerCase() }, select: { id: true } });
+    const customer = await this.prisma.customer.findFirst({ where: radiusIdentity(body.username.toLowerCase()), select: { id: true } });
     if (!customer) return { ok: true };
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
@@ -166,7 +167,7 @@ export class NetworkService {
   async disconnect(customerId: number) {
     const sessions = await this.prisma.radiusSession.findMany({
       where: { customerId, stoppedAt: null, lastUpdateAt: { gte: new Date(Date.now() - 10 * 60_000) } },
-      include: { customer: { select: { username: true } } },
+      include: { customer: { select: { username: true, radiusUsername: true } } },
     });
     if (!sessions.length) return;
 
@@ -182,8 +183,9 @@ export class NetworkService {
       const secretFile = join(workdir, 'secret');
       await writeFile(secretFile, secret, { mode: 0o600 });
       for (const session of sessions) {
-        if (!usernamePattern.test(session.customer.username) || !sessionPattern.test(session.sessionId)) continue;
-        await this.sendDisconnect(host, port, secretFile, session.customer.username, session.sessionId);
+        const username = session.customer.radiusUsername ?? session.customer.username;
+        if (!usernamePattern.test(username) || !sessionPattern.test(session.sessionId)) continue;
+        await this.sendDisconnect(host, port, secretFile, username, session.sessionId);
         await this.prisma.radiusSession.updateMany({ where: { id: session.id, stoppedAt: null }, data: { stoppedAt: new Date() } });
       }
     } finally {

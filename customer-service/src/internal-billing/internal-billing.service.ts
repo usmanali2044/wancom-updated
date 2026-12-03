@@ -3,6 +3,7 @@ import { serviceAccessDeadline } from '../network/service-access';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomerStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { subscriberPackagePrice } from '../packages/package-pricing';
 
 @Injectable()
 export class InternalBillingService {
@@ -18,7 +19,7 @@ export class InternalBillingService {
       this.prisma.customer.findMany({
         where,
         include: {
-          package: true,
+          package: { include: { discounts: { where: { isActive: true } } } },
           connectionRequest: true,
           activeDiscount: true,
           addons: { where: { status: 'active' }, include: { addonType: true } },
@@ -43,7 +44,7 @@ export class InternalBillingService {
     const row = await this.prisma.customer.findUnique({
       where: { id: customerId },
       include: {
-        package: true,
+        package: { include: { discounts: { where: { isActive: true } } } },
         connectionRequest: true,
         radiusProfile: { select: { customerId: true } },
         activeDiscount: true,
@@ -149,18 +150,12 @@ export class InternalBillingService {
   private toSnapshot(row: any) {
     const connection = row.connectionRequest;
     const pending = connection && !connection.activatedAt;
-    const discountActive = row.activeDiscount && row.activeDiscount.isActive !== false
-      ? {
-          id: row.activeDiscount.id,
-          name: row.activeDiscount.name,
-          type: row.activeDiscount.type,
-          value: Number(row.activeDiscount.value),
-        }
-      : null;
+    const pricing = row.package ? subscriberPackagePrice(row.package, row.activeDiscount, connection) : null;
 
     return {
       customerId: row.id,
       username: row.username,
+      radiusUsername: row.radiusUsername ?? row.username,
       fullName: row.fullName,
       city: row.city,
       email: row.email,
@@ -177,11 +172,11 @@ export class InternalBillingService {
         ? {
             id: row.package.id,
             name: row.package.name,
-            monthlyPricePkr: Number(pending ? connection.monthlyPricePkr : row.package.pricePkr),
+            monthlyPricePkr: pricing!.price,
             installationFeePkr: Number(pending ? connection.installationFeePkr : row.package.installationFeePkr),
           }
         : null,
-      discount: pending ? null : discountActive,
+      discount: pricing?.offer ?? null,
       activeAddons: (pending ? [] : row.addons || []).map((addon: any) => ({
         code: addon.addonCode,
         name: addon.addonType?.name || addon.addonCode,

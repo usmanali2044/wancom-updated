@@ -1,3 +1,5 @@
+import { customerIdentity, identityConflict } from '../auth/customer-identity';
+import { discountPaisa, packageDiscount, planPrice, subscriberPackagePrice } from '../packages/package-pricing';
 import { NetworkService } from '../network/network.service';
 import { BadRequestException, Inject, Injectable, NotFoundException, UnauthorizedException, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -21,10 +23,19 @@ export class CustomersService {
   async me(customerId: number) {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
-      include: { package: true, activeDiscount: true },
+      include: {
+        package: { include: { discounts: { where: { isActive: true } } } },
+        activeDiscount: true,
+        connectionRequest: { select: { activatedAt: true, monthlyPricePkr: true, quotedOffer: true } },
+      },
     });
     if (!customer) throw new NotFoundException();
-    return { ...this.auth.publicCustomer(customer), ...await this.network.connection(customerId) };
+    const account = this.auth.publicCustomer(customer);
+    if (customer.package && account.package) {
+      const { price, offer } = subscriberPackagePrice(customer.package, customer.activeDiscount, customer.connectionRequest);
+      Object.assign(account.package, planPrice(price, offer));
+    }
+    return { ...account, ...await this.network.connection(customerId) };
   }
 
   async updateMe(customerId: number, data: { phone?: string; email?: string; address?: string; city?: string }) {
@@ -35,11 +46,14 @@ export class CustomersService {
       where: { id: customerId },
       data: {
         phone: data.phone,
-        email: data.email?.toLowerCase(),
+        email: data.email === undefined ? undefined : customerIdentity(data.email).email,
         address: data.address,
         city: data.city,
       },
       include: { package: true, activeDiscount: true },
+    }).catch((error) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw identityConflict();
+      throw error;
     });
     await this.prisma.customerHistory.create({
       data: { customerId, action: 'updated', detail: data as object },
@@ -47,11 +61,15 @@ export class CustomersService {
     return this.auth.publicCustomer(customer);
   }
 
-  packages() {
-    return this.prisma.package.findMany({
+  async packages() {
+    const packages = await this.prisma.package.findMany({
       where: offeredPackage,
       include: { discounts: { where: { isActive: true }, orderBy: { value: 'desc' } } },
       orderBy: { pricePkr: 'asc' },
+    });
+    return packages.map((pkg) => {
+      const price = Number(pkg.pricePkr);
+      return { ...pkg, ...planPrice(price, packageDiscount(price, pkg.discounts)) };
     });
   }
 
@@ -293,15 +311,15 @@ export class CustomersService {
   private async localBillEstimate(customerId: number) {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
-      include: { package: true, activeDiscount: true, addons: { where: { status: 'active' }, include: { addonType: true } } },
+      include: { package: { include: { discounts: { where: { isActive: true } } } }, activeDiscount: true, addons: { where: { status: 'active' }, include: { addonType: true } } },
     });
     if (!customer) throw new NotFoundException();
     const price = Number(customer.package?.pricePkr ?? 0);
-    const discountValue = Number(customer.activeDiscount?.value ?? 0);
-    const discountPkr = customer.activeDiscount?.type === 'percentage'
-      ? Math.min(price, price * discountValue / 100)
-      : Math.min(price, discountValue);
-    const netMonthlyPkr = Math.max(0, price - discountPkr);
+    const assigned = customer.activeDiscount?.packageId === customer.package?.id ? customer.activeDiscount : null;
+    const discount = packageDiscount(price, customer.package?.discounts ?? [], assigned);
+    const savings = discountPaisa(price, discount);
+    const discountPkr = savings / 100;
+    const netMonthlyPkr = (Math.round(price * 100) - savings) / 100;
     const addOns = customer.addons.map((item) => ({
       code: item.addonCode,
       name: item.addonType.name,
@@ -314,7 +332,7 @@ export class CustomersService {
       username: customer.username,
       packageName: customer.package?.name ?? null,
       monthlyPkr: price,
-      discount: customer.activeDiscount ? { name: customer.activeDiscount.name, type: customer.activeDiscount.type, value: discountValue, amountPkr: discountPkr } : null,
+      discount: discount ? { name: discount.name, type: discount.type, value: discount.value, amountPkr: discountPkr } : null,
       netMonthlyPkr,
       addOns,
       addOnsMonthlyPkr,

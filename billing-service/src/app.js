@@ -14,6 +14,7 @@ import { jobsRouter } from './modules/jobs-api/jobs.routes.js';
 import { demoGatewayRouter } from './modules/demo-gateway/demo-gateway.routes.js';
 import { asyncHandler } from './lib/async-handler.js';
 import { handleStripeEvent, parseStripeEvent, stripeCheckoutEnabled } from './modules/stripe/stripe.service.js';
+import { safepaySandboxEnabled } from './modules/safepay/safepay.service.js';
 import { env } from './config/env.js';
 
 export const app = express();
@@ -35,6 +36,8 @@ if (stripeCheckoutEnabled) {
     await handleStripeEvent(event);
     res.sendStatus(204);
   }));
+}
+if (stripeCheckoutEnabled || safepaySandboxEnabled) {
   app.get('/payments/return', (req, res) => {
     const nonce = randomBytes(16).toString('base64');
     const { invoiceId, outcome } = req.query;

@@ -1,3 +1,4 @@
+import { CnicInput } from '../components/CnicInput.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -84,7 +85,7 @@ export function CustomersPage() {
       { label: 'City', value: filters.city, onChange: (city) => setFilters({ ...filters, city }), options: [{ value: '', label: staff?.role === 'manager' ? 'Assigned' : 'All' }, ...availableCities.map((city) => ({ value: city, label: city }))] },
       { label: 'Status', value: filters.status, onChange: (status) => setFilters({ ...filters, status }), options: [{ value: '', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'expired', label: 'Expired' }, { value: 'suspended', label: 'Suspended' }] },
     ]}>
-      <label className="search"><Search size={17} aria-hidden="true"/><input aria-label="Search customers" placeholder="Search name, username, phone or CNIC" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })}/></label>
+      <label className="search"><Search size={17} aria-hidden="true"/><input aria-label="Search customers" placeholder="Search name, username, phone or full CNIC" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })}/></label>
     </FilterBar>
     {query.isLoading ? <LoadingState/> : query.error ? <ErrorState error={query.error}/> :
       <div className="table-wrap" role="region" aria-label="Customer records" tabIndex={0}><table><thead><tr><th>Customer</th><th>CNIC / contact</th><th>City</th><th>Mbps package</th><th>Service</th><th>Paid expiry (PKT)</th>{canChangeStatus && <th>Action</th>}</tr></thead><tbody>
@@ -114,7 +115,6 @@ function CustomerForm({ onClose, onSaved }) {
   const staff = useAuthStore((state) => state.staff);
   const needsManager = ['super_admin', 'admin'].includes(staff?.role);
   const [form, setForm] = useState({
-    username: '',
     password: '',
     fullName: '',
     cnic: '',
@@ -195,8 +195,7 @@ function CustomerForm({ onClose, onSaved }) {
   function validate() {
     const next = {};
     if (!form.fullName.trim()) next.fullName = 'Full name is required';
-    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(form.username.trim())) next.username = 'Use 3+ letters/numbers . _ -';
-    if (!/^\d{5}-\d{7}-\d$/.test(form.cnic.trim())) next.cnic = 'Format: 12345-1234567-1';
+    if (!/^\d{5}-\d{7}-\d$/.test(form.cnic.trim())) next.cnic = 'Enter all 13 digits';
     if (form.password.length < 6) next.password = 'Minimum 6 characters';
     if (!/^03\d{9}$/.test(form.phone.trim())) next.phone = 'Use 03XXXXXXXXX';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = 'Valid email required';
@@ -215,7 +214,6 @@ function CustomerForm({ onClose, onSaved }) {
     if (!validate()) return;
     try {
       await api.post('/customers', {
-        username: form.username,
         password: form.password,
         fullName: form.fullName,
         cnic: form.cnic,
@@ -248,11 +246,10 @@ function CustomerForm({ onClose, onSaved }) {
     <p className="muted">Choose the Mbps package and the city manager area. Dealer, branch, NAS IP, framed IP and ONU are assigned automatically from that scope.</p>
     <div className="form-grid">
       <label>Full name<input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })}/>{fieldErrors.fullName && <small className="form-error">{fieldErrors.fullName}</small>}</label>
-      <label>Username<input required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })}/>{fieldErrors.username && <small className="form-error">{fieldErrors.username}</small>}</label>
-      <label>CNIC<input required placeholder="35202-1234567-1" value={form.cnic} onChange={(event) => setForm({ ...form, cnic: event.target.value })}/>{fieldErrors.cnic && <small className="form-error">{fieldErrors.cnic}</small>}</label>
+      <label>CNIC<CnicInput required value={form.cnic} onChange={(cnic) => setForm({ ...form, cnic })}/>{fieldErrors.cnic && <small className="form-error">{fieldErrors.cnic}</small>}</label>
       <label>Temporary password<input required minLength="6" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/>{fieldErrors.password && <small className="form-error">{fieldErrors.password}</small>}</label>
       <label>Phone<input required placeholder="03001234567" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/>{fieldErrors.phone && <small className="form-error">{fieldErrors.phone}</small>}</label>
-      <label>Email<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/>{fieldErrors.email && <small className="form-error">{fieldErrors.email}</small>}</label>
+      <label>Email<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/>{fieldErrors.email && <small className="form-error">{fieldErrors.email}</small>}<small>The app username is the part before @.</small></label>
       <label>Address<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })}/></label>
       <label>Service status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active / paid</option><option value="expired">Expired / unpaid</option><option value="suspended">Suspended</option></select></label>
 

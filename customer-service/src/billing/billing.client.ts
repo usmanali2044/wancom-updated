@@ -32,9 +32,9 @@ export class BillingClient {
     return createHmac('sha256', this.demoSecret).update(JSON.stringify(payload)).digest('hex');
   }
 
-  async checkoutCapabilities() {
+  async checkoutCapabilities(customerId: number) {
     try {
-      return (await this.http.get('/internal/payments/checkout-capabilities')).data;
+      return (await this.http.get('/internal/payments/checkout-capabilities', { headers: this.actorHeaders(customerId) })).data;
     } catch {
       return { stripeTestMode: false };
     }
@@ -50,6 +50,19 @@ export class BillingClient {
         throw new HttpException(error.response.data, error.response.status);
       }
       throw new HttpException('Online checkout is unavailable', 503);
+    }
+  }
+
+  async safepay(customerId: number, invoiceId: number, action: 'checkout' | 'verify') {
+    try {
+      return (await this.http.post(`/internal/payments/safepay-${action}`, { invoiceId }, {
+        headers: this.actorHeaders(customerId),
+      })).data;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response) {
+        throw new HttpException(error.response.data, error.response.status);
+      }
+      throw new HttpException('Safepay sandbox is temporarily unavailable', 503);
     }
   }
 

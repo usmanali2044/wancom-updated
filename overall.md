@@ -52,7 +52,7 @@ Each backend owns its MySQL schema. Cross-service operations use internal HTTP A
 2. Admin creates or selects a location under **Locations** and saves an open coverage area with a centre pin and radius. Saving the first area creates the location's WANCOM branch.
 3. The customer opens `/apply`, picks the area and package, then submits their contact information, CNIC, installation address and pin. The server checks availability, the pin, field formats and duplicate submissions. The customer receives a reference and the service attempts a receipt email.
 4. Admin reviews the request in **Connection Requests**. Admin can assign a manager later from **Managers**. The manager can see existing requests for the assigned branch. Dealer accounts and dealer areas have their own operational scope.
-5. Approval creates a suspended customer. Staff record installation, provision PPPoE and issue the first invoice. The customer can use the app's recovery flow to set a password when mail is configured.
+5. Approval creates a suspended customer. Staff record installation, provision PPPoE and issue the first invoice. Marking installation complete sends the app username and a one-time, 24-hour password setup link when mail and the public portal URL are configured. Staff can resend for installed customers who still need to set a password. The app's recovery flow remains available.
 6. Full settlement of the first invoice activates service. A local staff collection can exercise the flow. Configured Stripe test checkout uses a signed webhook to confirm payment. The `wancom://payments/return` link brings the subscriber back to Android to refresh invoice status.
 
 Key code: [Public and staff connection routes](admin-service/src/modules/connections/connections.routes.js), [coverage settings](admin-service/src/modules/locations/location.routes.js), [request lifecycle](customer-service/src/connections/connections.service.ts), [payment logic](billing-service/src/modules/payments/payments.service.js).
@@ -115,6 +115,19 @@ npm --prefix admin-service run prisma:push
 npm --prefix billing-service run prisma:push
 ```
 
+Set a distinct `CNIC_ENCRYPTION_KEY` in each of the Customer and Admin Service environments. Generate each 32-byte hex key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep the keys outside Git and retain them with database backups. For Docker Compose, set `CUSTOMER_CNIC_ENCRYPTION_KEY` and `ADMIN_CNIC_ENCRYPTION_KEY`.
+
+To upgrade an existing database, stop both services, apply their schema changes, and run these backfills before restarting. Repeat runs are safe.
+
+```sh
+(cd customer-service && node -r ts-node/register src/privacy/backfill-cnic.ts)
+(cd admin-service && node prisma/backfill-cnic.js)
+```
+
+CNIC searches use the full 13 digits, with or without hyphens.
+
+For an existing database upgrade, after applying the customer schema and generating Prisma Client, run `node -r ts-node/register src/auth/backfill-customer-usernames.ts` from Customer Service. It derives app usernames for customers with email, reports conflicts for staff review, and keeps existing PPPoE usernames.
+
 For the first Admin account, put your own `SUPER_ADMIN_EMAIL` and a strong new `SUPER_ADMIN_PASSWORD` in the Admin Service environment, then run `npm --prefix admin-service run seed`. This bootstraps an empty staff table. Create actual packages, coverage and staff through the portal. For an existing DB, review [Admin migrations](admin-service/prisma/manual-migrations/) and [Customer migrations](customer-service/prisma/migrations/) before applying schema changes.
 
 ### Run each component in its own terminal
@@ -163,7 +176,7 @@ Use `npm run android` to install the development build the first time or after n
 | --- | --- |
 | Internal APIs | Match `INTERNAL_SERVICE_SECRET` in all three APIs. Confirm `CUSTOMER_SERVICE_URL`, `ADMIN_SERVICE_URL`, and `BILLING_SERVICE_URL` resolve to the intended local services where used. |
 | Sentiment | Point Customer Service's `SENTIMENT_SERVICE_URL` at FastAPI, and set matching `SENTIMENT_SERVICE_SECRET` values. |
-| SMTP | Set `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS` and `MAIL_FROM` on the services sending mail. Confirm delivery using a controlled mailbox. |
+| SMTP | Set `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS` and `MAIL_FROM` on the services sending mail. Confirm delivery using a controlled mailbox. Set Customer Service’s `PASSWORD_SETUP_PUBLIC_URL` to the deployed HTTPS portal origin. Use `http://localhost:5173` for laptop or USB development only. |
 | Stripe | Billing uses `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_CHECKOUT_RETURN_URL` together. Forward test webhooks to `http://127.0.0.1:3002/webhooks/stripe` using Stripe CLI. |
 | FreeRADIUS | Configure `RADIUS_BRIDGE_SECRET` and `RADIUS_SHARED_SECRET` for the native lab. Use [FreeRADIUS instructions](deploy/freeradius/README.md) for router and accounting setup. |
 | Support AI | Configure `TRIAGE_ENDPOINT_URL`, `TRIAGE_MODEL` and optionally `TRIAGE_HF_TOKEN` in Customer Service. Inference depends on the configured provider. |

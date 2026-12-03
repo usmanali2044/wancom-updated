@@ -1,3 +1,5 @@
+import { CnicInput } from '../components/CnicInput.jsx';
+import { ConnectionPlanPrice } from '../components/ConnectionPlanPrice.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Clock3, Copy, LocateFixed, MapPin, WalletCards } from 'lucide-react';
@@ -5,7 +7,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConnectionLayout } from '../components/ConnectionLayout.jsx';
 import { CoverageMap, isPinInCoverage, pinFromFields } from '../components/CoverageMap.jsx';
 import { api } from '../lib/api.js';
-import { connectionPath, firstBill, planTerm, rupees, speed, useConnectionOptions } from '../lib/publicConnections.js';
+import { connectionPath, firstBill, rupees, speed, useConnectionOptions } from '../lib/publicConnections.js';
 
 function PriceSummary({ plan, compareLink }) {
   return <aside className="connection-summary" aria-labelledby="connection-summary-heading">
@@ -14,7 +16,7 @@ function PriceSummary({ plan, compareLink }) {
       <strong className="connection-summary-speed">{speed(plan.downloadKbps)} <small>Mbps</small></strong>
       <p>{plan.name} · {speed(plan.uploadKbps)} Mbps upload</p>
       <dl>
-        <div><dt>{planTerm(plan)}</dt><dd>{rupees(plan.pricePkr)}</dd></div>
+        <ConnectionPlanPrice plan={plan}/>
         <div><dt>Installation</dt><dd>{rupees(plan.installationFeePkr)}</dd></div>
       </dl>
       <div className="connection-total">
@@ -153,7 +155,7 @@ export function ConnectionApplicationPage() {
             <label>Full name<input className="connection-control" autoComplete="name" required minLength={2} maxLength={120} value={form.fullName} onChange={(event) => edit('fullName', event.target.value)}/></label>
             <label>Primary mobile number<input className="connection-control" type="tel" autoComplete="tel" pattern="(?:\+92|0)3(?:[\s\-]*[0-9]){9}" placeholder="+923001234567" title="Use a Pakistani mobile number beginning with +923 or 03" maxLength={24} required value={form.phone} onChange={(event) => edit('phone', event.target.value)}/></label>
             <label className="connection-wide">Email<input className="connection-control" type="email" autoComplete="email" required maxLength={120} value={form.email} onChange={(event) => edit('email', event.target.value)}/></label>
-            <label className="connection-wide">CNIC number<input className="connection-control" inputMode="numeric" autoComplete="off" placeholder="12345-1234567-1" pattern="(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])" title="Enter 13 digits, with or without hyphens" required maxLength={15} value={form.cnic} onChange={(event) => edit('cnic', event.target.value)}/></label>
+            <label className="connection-wide">CNIC number<CnicInput className="connection-control" required value={form.cnic} onChange={(value) => edit('cnic', value)}/></label>
             <label className="connection-wide">Complete installation address<textarea className="connection-control" required autoComplete="street-address" minLength={8} maxLength={400} rows={3} value={form.address} onChange={(event) => edit('address', event.target.value)}/></label>
             {center ? <section className="connection-pin connection-wide" aria-labelledby="installation-pin-title">
               <h2 id="installation-pin-title">Installation location pin</h2>

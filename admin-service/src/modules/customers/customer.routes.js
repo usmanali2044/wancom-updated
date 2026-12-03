@@ -192,7 +192,7 @@ customerRouter.post('/', requirePermission('customers', 'create'), asyncHandler(
 }));
 
 customerRouter.patch('/:id', requirePermission('customers', 'update'), asyncHandler(async (req, res) => {
-  await fetchScoped(req, req.params.id); const response = await customerService.patch(`/customers/${req.params.id}`, { ...req.body, actorId: req.user.id }); await audit(req, 'customer.updated', 'customer', req.params.id, req.body); res.json(response.data);
+  await fetchScoped(req, req.params.id); const response = await customerService.patch(`/customers/${req.params.id}`, { ...req.body, actorId: req.user.id }); const { cnic, ...detail } = req.body; await audit(req, 'customer.updated', 'customer', req.params.id, { ...detail, ...(cnic !== undefined ? { cnicChanged: true } : {}) }); res.json(response.data);
 }));
 customerRouter.patch('/:id/status', requirePermission('customers', 'status'), asyncHandler(async (req, res) => {
   await fetchScoped(req, req.params.id);

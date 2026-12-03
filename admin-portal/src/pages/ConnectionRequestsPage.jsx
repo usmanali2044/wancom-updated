@@ -1,3 +1,4 @@
+import { CnicInput } from '../components/CnicInput.jsx';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, Dot } from 'lucide-react';
@@ -61,7 +62,7 @@ function RequestActions({ row }) {
     onSuccess: (_data, variables) => {
       setPassword('');
       if (variables.action === 'review') setCnic('');
-      return Promise.all(['connection-requests', 'connection-summary', 'dashboard'].map((key) => cache.invalidateQueries({ queryKey: [key] })));
+      return Promise.all(['connection-requests', 'connection-summary', 'dashboard', 'billing-invoices', 'billing-dashboard', 'customer-billing-summary', 'customer-billing-history'].map((key) => cache.invalidateQueries({ queryKey: [key] })));
     },
   });
 
@@ -71,7 +72,7 @@ function RequestActions({ row }) {
       mutation.mutate({ action: 'review', body: { decision: 'approved', cnic, staffNote } });
     }}>
       <div className="form-grid">
-        <label>Verified CNIC<input value={cnic} onChange={(e) => setCnic(e.target.value)} placeholder="12345-1234567-1" pattern="[0-9]{5}-[0-9]{7}-[0-9]" required autoComplete="off"/></label>
+        <label>Verified CNIC<CnicInput value={cnic} onChange={setCnic} required/></label>
         <label>Internal note<input value={staffNote} onChange={(e) => setStaffNote(e.target.value)} maxLength={400}/></label>
       </div>
       <div style={{ display: 'flex', gap: 8, paddingTop: 12 }}>
@@ -80,6 +81,10 @@ function RequestActions({ row }) {
       </div>
     </form> : null}
     {row.status === 'approved' && !row.installedAt ? <button className="primary" disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'install' })}>Mark installation complete</button> : null}
+    {row.installedAt && row.customer && !row.customer.hasAppPassword ? <button type="button" className="secondary"
+      disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'resend-setup' })}>Resend setup link</button> : null}
+    {mutation.data?.setupMailSent === true ? <p role="status">Welcome email and password setup link sent.</p> : null}
+    {mutation.data?.setupMailSent === false ? <p role="status">Installation is saved. Email delivery failed. Use Resend setup link to retry.</p> : null}
     {row.installedAt && !row.customer?.radiusProfile ? <form onSubmit={(e) => {
       e.preventDefault();
       mutation.mutate({ action: 'provision', body: { password, staticIp, mac } });
@@ -153,7 +158,12 @@ export function ConnectionRequestsPage() {
         {row.latitude != null && row.longitude != null ? <><dt>Location</dt><dd><InstallationPin row={row}/></dd></> : null}
         {row.notes ? <><dt>Applicant notes</dt><dd>{row.notes}</dd></> : null}
         <dt>Package</dt><dd>{row.package.name}</dd>
-        <dt>Upfront total</dt><dd>{formatMoney(Number(row.monthlyPricePkr) + Number(row.installationFeePkr))}</dd>
+        {row.planPricing?.discount ? <><dt>Plan price</dt><dd>
+          <del>{formatMoney(row.planPricing.pricePkr)}</del>{' · '}
+          {row.planPricing.discount.type === 'percentage' ? `${row.planPricing.discount.value}% off` : `${formatMoney(row.planPricing.discount.amountPkr)} off`}
+          {' · '}<strong>{formatMoney(row.planPricing.netPricePkr)}</strong>
+        </dd></> : null}
+        <dt>Upfront total</dt><dd>{formatMoney(row.firstInvoicePkr ?? Number(row.monthlyPricePkr) + Number(row.installationFeePkr))}</dd>
         {row.customerId ? <><dt>Customer</dt><dd><Link to={`/customers/${row.customerId}`}>{row.customer.username}</Link></dd></> : null}
         {row.initialInvoiceId ? <><dt>Invoice</dt><dd><Link to={`/billing/invoices/${row.initialInvoiceId}`}>View upfront invoice</Link></dd></> : null}
       </dl>

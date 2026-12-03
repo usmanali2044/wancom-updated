@@ -1,3 +1,4 @@
+import { discountPaisa, packageDiscount } from '../packages/package-pricing';
 import { IsInt, IsString, Matches, Min } from 'class-validator';
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -12,6 +13,12 @@ class StripeCheckoutDto {
   @IsString()
   @Matches(/^[a-z0-9-]{12,60}$/i)
   idempotencyKey: string;
+}
+
+class SafepayInvoiceDto {
+  @IsInt()
+  @Min(1)
+  invoiceId: number;
 }
 
 @Controller('api/customer')
@@ -53,8 +60,18 @@ export class BillingProxyController {
   }
 
   @Get('me/checkout-capabilities')
-  checkoutCapabilities() {
-    return this.billing.checkoutCapabilities();
+  checkoutCapabilities(@Req() req: any) {
+    return this.billing.checkoutCapabilities(req.user.sub);
+  }
+
+  @Post('me/safepay-checkout')
+  safepayCheckout(@Req() req: any, @Body() body: SafepayInvoiceDto) {
+    return this.billing.safepay(req.user.sub, body.invoiceId, 'checkout');
+  }
+
+  @Post('me/safepay-verify')
+  safepayVerify(@Req() req: any, @Body() body: SafepayInvoiceDto) {
+    return this.billing.safepay(req.user.sub, body.invoiceId, 'verify');
   }
 
   @Post('me/stripe-checkout')
@@ -124,18 +141,18 @@ export class BillingProxyController {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
       include: {
-        package: true,
+        package: { include: { discounts: { where: { isActive: true } } } },
         activeDiscount: true,
         addons: { where: { status: 'active' }, include: { addonType: true } },
       },
     });
     if (!customer) return { payablePkr: 0, estimate: true, note: 'Customer not found' };
     const price = Number(customer.package?.pricePkr ?? 0);
-    const discountValue = Number(customer.activeDiscount?.value ?? 0);
-    const discountPkr = customer.activeDiscount?.type === 'percentage'
-      ? Math.min(price, (price * discountValue) / 100)
-      : Math.min(price, discountValue);
-    const netMonthlyPkr = Math.max(0, price - discountPkr);
+    const assigned = customer.activeDiscount?.packageId === customer.package?.id ? customer.activeDiscount : null;
+    const discount = packageDiscount(price, customer.package?.discounts ?? [], assigned);
+    const savings = discountPaisa(price, discount);
+    const discountPkr = savings / 100;
+    const netMonthlyPkr = (Math.round(price * 100) - savings) / 100;
     const addOns = customer.addons.map((item) => ({
       code: item.addonCode,
       name: item.addonType.name,
@@ -148,9 +165,7 @@ export class BillingProxyController {
       username: customer.username,
       packageName: customer.package?.name ?? null,
       monthlyPkr: price,
-      discount: customer.activeDiscount
-        ? { name: customer.activeDiscount.name, amountPkr: discountPkr }
-        : null,
+      discount: discount ? { name: discount.name, amountPkr: discountPkr } : null,
       netMonthlyPkr,
       addOns,
       addOnsMonthlyPkr,

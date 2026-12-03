@@ -1,14 +1,18 @@
+import { connectionDuplicateKey, customerCnic, decryptCnic, encryptCnic, normalizedAddress, requireCnic } from '../privacy/cnic';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { assertAvailableIdentity, customerIdentity, identityConflict } from '../auth/customer-identity';
+import { PasswordSetupService } from '../auth/password-setup.service';
 import { MailService } from '../mail/mail.service';
 import { NetworkService } from '../network/network.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockPackage, offeredPackage } from '../packages/package-availability';
+import { packageDiscount, planPrice, subscriberPackagePrice } from '../packages/package-pricing';
 
 const include = {
-  package: { select: { name: true, isActive: true, retiredAt: true } },
-  customer: { select: { username: true, status: true, radiusProfile: { select: { customerId: true } } } },
+  package: { include: { discounts: { where: { isActive: true } } } },
+  customer: { select: { username: true, status: true, passwordHash: true, radiusProfile: { select: { customerId: true } } } },
 } satisfies Prisma.ConnectionRequestInclude;
 
 export type ConnectionScope = { branchIds?: number[]; dealerId?: number | null; cities?: string[] };
@@ -17,18 +21,36 @@ const requestViews: Record<ConnectionView, Prisma.ConnectionRequestWhereInput> =
   approval: { status: 'submitted' },
   payment: { status: 'approved', initialInvoiceId: { not: null }, activatedAt: null },
 };
-const normalizedAddress = (address: string) => address.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 const duplicateMessage = 'An application already exists for this CNIC and installation address. Contact WANCOM with your original reference.';
+
+function connectionForStaff<T extends { cnic: string | null; customer: { passwordHash: string | null } | null; package: Parameters<typeof subscriberPackagePrice>[0] & { name: string; isActive: boolean; retiredAt: Date | null }; activatedAt: Date | null; monthlyPricePkr: Prisma.Decimal; installationFeePkr: Prisma.Decimal; quotedOffer: Prisma.JsonValue }>(row: T) {
+  const { customer, package: pkg, ...request } = row;
+  const { price, offer } = subscriberPackagePrice(pkg, null, { ...row, activatedAt: null });
+  const pricing = planPrice(price, offer);
+  const { passwordHash, ...profile } = customer ?? {};
+  return { ...request, package: { name: pkg.name, isActive: row.package.isActive, retiredAt: row.package.retiredAt },
+    planPricing: pricing, firstInvoicePkr: (Math.round(pricing.netPricePkr * 100) + Math.round(Number(row.installationFeePkr) * 100)) / 100,
+    cnic: decryptCnic(row.cnic, 'connection'), customer: customer ? { ...profile, hasAppPassword: Boolean(passwordHash) } : null };
+}
 
 @Injectable()
 export class ConnectionsService {
-  constructor(private readonly prisma: PrismaService, private readonly mail: MailService, private readonly network: NetworkService) {}
+  constructor(private readonly prisma: PrismaService, private readonly mail: MailService, private readonly network: NetworkService, private readonly setup: PasswordSetupService) {}
 
-  catalog() {
-    return this.prisma.package.findMany({
+  async catalog() {
+    const plans = await this.prisma.package.findMany({
       where: { ...offeredPackage, pricePkr: { gt: 0 }, downloadKbps: { gt: 0 }, uploadKbps: { gt: 0 } },
-      select: { id: true, name: true, downloadKbps: true, uploadKbps: true, pricePkr: true, installationFeePkr: true, durationMonths: true },
+      select: { id: true, name: true, downloadKbps: true, uploadKbps: true, pricePkr: true,
+        installationFeePkr: true, durationMonths: true, discounts: { where: { isActive: true } } },
       orderBy: { pricePkr: 'asc' },
+    });
+    return plans.map(({ discounts, ...plan }) => {
+      const price = Number(plan.pricePkr);
+      const pricing = planPrice(price, packageDiscount(price, discounts));
+      return {
+        ...plan, ...pricing,
+        firstInvoicePkr: (Math.round(pricing.netPricePkr * 100) + Math.round(Number(plan.installationFeePkr) * 100)) / 100,
+      };
     });
   }
 
@@ -37,14 +59,15 @@ export class ConnectionsService {
     cnic: string; latitude: number; longitude: number; notes?: string;
     city: string; dealerId: number | null; branchId: number; areaId: number; areaName: string; packageId: number;
   }) {
-    const duplicateKey = createHash('sha256').update(JSON.stringify([
-      input.cnic, input.areaId, normalizedAddress(input.address),
-    ])).digest('hex');
+    const identity = customerIdentity(input.email);
+    input = { ...input, email: identity.email };
+    const cnic = requireCnic(input.cnic);
+    const duplicateKey = connectionDuplicateKey(cnic, input.areaId, input.address);
     const replay = (row: { id: string; fullName: string; email: string; phone: string; address: string; cnic: string | null;
       areaId: number; packageId: number; latitude: number | null; longitude: number | null; notes: string | null;
       status: 'submitted' | 'approved' | 'rejected' }) => {
       if (row.fullName !== input.fullName || row.email !== input.email || row.phone !== input.phone ||
-          row.address !== input.address || row.cnic !== input.cnic || row.areaId !== input.areaId ||
+          row.address !== input.address || decryptCnic(row.cnic, 'connection') !== cnic || row.areaId !== input.areaId ||
           row.packageId !== input.packageId || row.latitude !== input.latitude || row.longitude !== input.longitude ||
           (row.notes ?? '') !== (input.notes ?? '')) {
         throw new ConflictException('This submission was already used for different application details');
@@ -53,6 +76,10 @@ export class ConnectionsService {
     };
     const old = await this.prisma.connectionRequest.findUnique({ where: { submissionKey: input.submissionKey } });
     if (old) return replay(old);
+    await assertAvailableIdentity(this.prisma, identity);
+    if (await this.prisma.connectionRequest.findFirst({
+      where: { email: identity.email, status: 'submitted' }, select: { id: true },
+    })) throw new ConflictException('An application already exists for this email address');
     const legacy = await this.prisma.connectionRequest.findMany({
       where: {
         duplicateKey: null, cnic: null, areaId: input.areaId, status: { not: 'rejected' },
@@ -70,8 +97,11 @@ export class ConnectionsService {
         if (!pkg?.isActive || pkg.retiredAt || !pkg.pricePkr.gt(0) || pkg.downloadKbps <= 0 || pkg.uploadKbps <= 0) {
           throw new BadRequestException('Select an available internet package');
         }
+        const offers = await tx.packageDiscount.findMany({ where: { packageId: pkg.id, isActive: true } });
         return tx.connectionRequest.create({
-          data: { ...input, id: randomUUID(), duplicateKey, monthlyPricePkr: pkg.pricePkr, installationFeePkr: pkg.installationFeePkr },
+          data: { ...input, cnic: encryptCnic(cnic, 'connection'), id: randomUUID(), duplicateKey, monthlyPricePkr: pkg.pricePkr,
+            installationFeePkr: pkg.installationFeePkr,
+            quotedOffer: { discount: packageDiscount(Number(pkg.pricePkr), offers) } },
         });
       });
     } catch (error) {
@@ -95,11 +125,12 @@ export class ConnectionsService {
     };
   }
 
-  list(scope: ConnectionScope & { view?: ConnectionView }) {
-    return this.prisma.connectionRequest.findMany({
+  async list(scope: ConnectionScope & { view?: ConnectionView }) {
+    const rows = await this.prisma.connectionRequest.findMany({
       where: { ...this.where(scope), ...(scope.view ? requestViews[scope.view] : {}) },
       include, omit: { duplicateKey: true, submissionKey: true }, orderBy: { createdAt: 'desc' }, take: 200,
     });
+    return rows.map(connectionForStaff);
   }
 
   async summary(scope: ConnectionScope) {
@@ -125,13 +156,15 @@ export class ConnectionsService {
       if (input.decision === 'approved') {
         const pkg = await lockPackage(tx, request.packageId);
         if (!pkg?.isActive || pkg.retiredAt) throw new ConflictException('This package is no longer available for new connections');
-        if (!input.cnic || !/^\d{5}-\d{7}-\d$/.test(input.cnic)) throw new BadRequestException('A verified CNIC is required for approval');
-        if (request.cnic && request.cnic !== input.cnic) throw new BadRequestException('The verified CNIC must match the application');
+        const verifiedCnic = requireCnic(input.cnic);
+        if (request.cnic && decryptCnic(request.cnic, 'connection') !== verifiedCnic) throw new BadRequestException('The verified CNIC must match the application');
+        const identity = customerIdentity(request.email);
+        await assertAvailableIdentity(tx, identity);
         const customer = await tx.customer.create({
           data: {
-            username: `wcm-${request.id.replace(/-/g, '')}`,
-            fullName: request.fullName, email: request.email, phone: request.phone, address: request.address,
-            cnic: input.cnic, packageId: request.packageId, city: request.city, areaId: request.areaId,
+            ...identity,
+            fullName: request.fullName, phone: request.phone, address: request.address,
+            ...customerCnic(verifiedCnic), packageId: request.packageId, city: request.city, areaId: request.areaId,
             branchId: request.branchId, dealerId: request.dealerId, status: 'suspended',
             history: { create: { action: 'created', detail: { source: 'connection_request', reference: id, actorId: input.actorId } } },
           },
@@ -146,15 +179,18 @@ export class ConnectionsService {
         include,
       });
       return { request: revised, changed: true };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }).catch((error) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw identityConflict();
+      throw error;
+    });
     const row = result.request;
     const mailSent = result.changed ? await this.notify(row.email,
       row.status === 'approved' ? 'WANCOM connection approved' : 'WANCOM connection request update',
       row.status === 'approved'
-        ? `Request ${row.id} was approved. We will arrange your installation. Your WANCOM app username is ${row.customer?.username}. Use Forgot Password in the app to set your password. Service starts after installation and full payment of the first invoice.`
+        ? `Request ${row.id} was approved. We will arrange your installation. After installation you will receive a welcome email with your app username and password setup link. Service starts after installation and full payment of the first invoice.`
         : `We could not approve request ${row.id}. Contact WANCOM if you need more information.`,
     ) : null;
-    return { ...row, mailSent };
+    return { ...connectionForStaff(row), mailSent };
   }
 
   async install(id: string, scope: ConnectionScope) {
@@ -164,7 +200,19 @@ export class ConnectionsService {
     });
     const request = await this.prisma.connectionRequest.findFirst({ where, include });
     if (!request) throw new NotFoundException('Approved connection request not found');
-    return { ...request, changed: Boolean(updated.count) };
+    const setupMailSent = updated.count && request.customerId && !request.customer?.passwordHash
+      ? await this.setup.send(request.customerId).catch(() => false)
+      : null;
+    return { ...connectionForStaff(request), changed: Boolean(updated.count), setupMailSent };
+  }
+
+  async resendSetup(id: string, scope: ConnectionScope) {
+    const request = await this.prisma.connectionRequest.findFirst({
+      where: { id, ...this.where(scope), status: 'approved', installedAt: { not: null } },
+      select: { customerId: true },
+    });
+    if (!request?.customerId) throw new NotFoundException('Installed connection request not found');
+    return { setupMailSent: await this.setup.send(request.customerId) };
   }
 
   async provision(id: string, input: ConnectionScope & Parameters<NetworkService['provision']>[1]) {
@@ -173,7 +221,7 @@ export class ConnectionsService {
     if (!request.installedAt) throw new ConflictException('Record installation before provisioning PPPoE');
     if (request.activatedAt) throw new ConflictException('Manage this active line from the customer record');
     await this.network.provision(request.customerId, input);
-    return this.prisma.connectionRequest.findUniqueOrThrow({ where: { id }, include });
+    return connectionForStaff(await this.prisma.connectionRequest.findUniqueOrThrow({ where: { id }, include }));
   }
 
   async invoiceTarget(id: string, scope: ConnectionScope) {

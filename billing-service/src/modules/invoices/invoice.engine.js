@@ -163,7 +163,7 @@ export async function generateInvoiceForCustomer(customerId, options = {}) {
           invoiceNumber,
           onboardingCustomerId: onboarding ? Number(customerId) : null,
           customerId: Number(customerId),
-          radiusUsername: snapshot.username,
+          radiusUsername: snapshot.radiusUsername ?? snapshot.username,
           subscriptionId: snapshot.subscriptionId ? String(snapshot.subscriptionId) : null,
           dealerId: snapshot.dealerId ? Number(snapshot.dealerId) : null,
           branchId: snapshot.branchId ? Number(snapshot.branchId) : null,

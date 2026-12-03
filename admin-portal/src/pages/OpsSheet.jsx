@@ -53,7 +53,7 @@ export function OpsSheet({ sheet, onClose }) {
       {sheet.params && <div className="ops-sheet-list">
         <label className="ops-search">
           <span>Search</span>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, username, phone or CNIC"/>
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, username, phone or full CNIC"/>
         </label>
         {list.isLoading && <p className="ops-empty">Loading subscribers</p>}
         {list.isError && <p className="ops-empty" role="alert">{list.error?.response?.data?.message || 'Could not load subscribers.'}</p>}

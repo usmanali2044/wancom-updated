@@ -52,12 +52,12 @@ function OfficeMap() {
   </section>;
 }
 
-export function ConnectionLayout({ children, home = false }) {
+export function ConnectionLayout({ children, home = false, title }) {
   useEffect(() => {
     const portalTitle = document.title;
-    document.title = home ? 'WANCOM | Home Internet & Coverage' : 'Apply for a Connection | WANCOM';
+    document.title = title ?? (home ? 'WANCOM | Home Internet & Coverage' : 'Apply for a Connection | WANCOM');
     return () => { document.title = portalTitle; };
-  }, [home]);
+  }, [home, title]);
   useEffect(() => {
     const root = document.documentElement;
     const previous = root.style.scrollBehavior;

@@ -7,6 +7,14 @@ import { InternalServiceGuard } from './internal-service.guard';
 export class InternalAdminController {
   constructor(private readonly service: InternalAdminService) {}
 
+  @Get('company-dashboard') companyDashboard() {
+    return this.service.companyDashboard();
+  }
+
+  @Post('company-dashboard/monthly') monthlyGrowth(@Body() body: { city: string; branchIds: number[]; start: string; end: string }) {
+    return this.service.monthlyGrowth(body);
+  }
+
   @Get('dashboard') dashboard(@Query('cities') cities?: string, @Query('dealerIds') dealerIds?: string, @Query('branchIds') branchIds?: string, @Query('days') days?: string) {
     const range = Number(days);
     return this.service.dashboard(this.parseCities(cities), this.parseIds(dealerIds), this.parseIds(branchIds), [7, 30, 90].includes(range) ? range : 30);
@@ -14,6 +22,10 @@ export class InternalAdminController {
 
   @Get('customers') customers(@Query() query: Record<string, string>) {
     return this.service.customers({ ...query, cities: this.parseCities(query.cities || query.city), dealerIds: this.parseIds(query.dealerIds), branchIds: this.parseIds(query.branchIds) });
+  }
+
+  @Get('customers/next-month-bill') nextMonthBill(@Query() query: Record<string, string>) {
+    return this.service.nextMonthBill(query.email, this.parseCities(query.cities), this.parseIds(query.dealerIds), this.parseIds(query.branchIds));
   }
 
   @Get('customers/:id') customer(@Param('id') id: string) {

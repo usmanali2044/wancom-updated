@@ -1,3 +1,4 @@
+import { decryptCnic } from '../privacy/cnic';
 import {
   BadRequestException,
   Injectable,
@@ -26,7 +27,7 @@ export class AuthService {
 
   async login(username: string, password: string) {
     const customer = await this.prisma.customer.findUnique({
-      where: { username },
+      where: { username: username.trim().toLowerCase() },
       include: { package: true, activeDiscount: true },
     });
     if (!customer?.passwordHash) {
@@ -94,7 +95,7 @@ export class AuthService {
   }
 
   async forgotPassword(username: string) {
-    const customer = await this.prisma.customer.findUnique({ where: { username } });
+    const customer = await this.prisma.customer.findUnique({ where: { username: username.trim().toLowerCase() } });
     if (!customer?.email) {
       return { ok: true, message: 'If this account exists, a reset code was sent to the registered email.' };
     }
@@ -117,7 +118,7 @@ export class AuthService {
     if (!newPassword || newPassword.length < 6) {
       throw new BadRequestException('Password must be at least 6 characters');
     }
-    const customer = await this.prisma.customer.findUnique({ where: { username } });
+    const customer = await this.prisma.customer.findUnique({ where: { username: username.trim().toLowerCase() } });
     if (!customer) throw new NotFoundException('Account not found');
 
     const token = await this.prisma.passwordResetToken.findFirst({
@@ -133,12 +134,14 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id} FOR UPDATE`;
       const consumed = await tx.passwordResetToken.updateMany({
         where: { id: token.id, used: false, expiresAt: { gt: new Date() } },
         data: { used: true },
       });
       if (!consumed.count) throw new BadRequestException('Invalid or expired code');
       await tx.customer.update({ where: { id: customer.id }, data: { passwordHash } });
+      await tx.customerPasswordSetup.deleteMany({ where: { customerId: customer.id } });
       await tx.customerAuthSession.deleteMany({ where: { customerId: customer.id } });
       await tx.customerHistory.create({
         data: { customerId: customer.id, action: 'updated', detail: { field: 'password_reset' } },
@@ -172,7 +175,7 @@ export class AuthService {
       fullName: customer.fullName,
       firstName: customer.firstName,
       lastName: customer.lastName,
-      cnic: customer.cnic,
+      cnic: decryptCnic(customer.cnic ?? null, 'customer'),
       phone: customer.phone,
       email: customer.email,
       address: customer.address,

@@ -86,6 +86,17 @@ export class MailService {
     );
   }
 
+  sendPasswordSetup(to: string, username: string, link: string) {
+    const text = `Your WANCOM installation is complete.\n\nApp username: ${username}\nCreate your password: ${link}\n\nThis link expires in 24 hours and can be used once. After saving, sign in to the WANCOM app with your username and password.`;
+    const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+    const html = `<h1>Welcome to WANCOM</h1><p>Your installation is complete.</p>
+      <p>App username <strong>${escape(username)}</strong></p>
+      <p><a href="${escape(link)}">Create your password</a></p>
+      <p>This link expires in 24 hours and can be used once. After saving, sign in to the WANCOM app with your username and password.</p>`;
+    return this.send(to, 'Welcome to WANCOM — Create your app password', html, text);
+  }
+
   async sendPasswordReset(to: string, username: string, code: string) {
     return this.send(
       to,

@@ -1,3 +1,4 @@
+import { ConnectionPlanPrice } from '../components/ConnectionPlanPrice.jsx';
 import { useEffect, useRef } from 'react';
 import { ArrowDown, ArrowRight, CircleAlert, MapPin, Router } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -6,7 +7,7 @@ import { ConnectionAppShowcase } from '../components/ConnectionAppShowcase.jsx';
 import { ConnectionLayout } from '../components/ConnectionLayout.jsx';
 import { ConnectionServices } from '../components/ConnectionServices.jsx';
 import '../components/connection-showcase.css';
-import { connectionPath, coverageCities, firstBill, planTerm, rupees, speed, useConnectionOptions } from '../lib/publicConnections.js';
+import { connectionPath, coverageCities, firstBill, rupees, speed, useConnectionOptions } from '../lib/publicConnections.js';
 
 export function ConnectionHome() {
   const options = useConnectionOptions();
@@ -88,7 +89,7 @@ export function ConnectionHome() {
           <div className="connection-plan-title"><h3>{speed(plan.downloadKbps)} <small>Mbps</small></h3></div>
           <p>{plan.name} · {speed(plan.uploadKbps)} Mbps upload</p>
           <dl>
-            <div><dt>{planTerm(plan)}</dt><dd>{rupees(plan.pricePkr)}</dd></div>
+            <ConnectionPlanPrice plan={plan}/>
             <div><dt>Installation</dt><dd>{rupees(plan.installationFeePkr)}</dd></div>
             <div className="connection-first-invoice"><dt>First invoice</dt><dd>{rupees(firstBill(plan))}</dd></div>
           </dl>

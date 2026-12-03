@@ -1,3 +1,6 @@
+import { assertAvailableIdentity, customerIdentity, identityConflict } from '../auth/customer-identity';
+import { cnicLookup, customerCnic, decryptCnic, normalizeCnic, requireCnic } from '../privacy/cnic';
+import { discountPaisa, packageDiscount } from '../packages/package-pricing';
 import { NetworkService } from '../network/network.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomerStatus, Prisma } from '@prisma/client';
@@ -9,6 +12,46 @@ import { hasDeliveryAddress } from '../mail/mail.service';
 @Injectable()
 export class InternalAdminService {
   constructor(private readonly prisma: PrismaService, private readonly network: NetworkService) {}
+
+  async companyDashboard() {
+    const [groups, pendingConnections, pendingServiceRequests, openComplaints] = await Promise.all([
+      this.prisma.customer.groupBy({ by: ['branchId', 'city', 'status'], _count: { _all: true } }),
+      this.prisma.connectionRequest.count({ where: { status: 'submitted' } }),
+      this.prisma.serviceRequest.count({ where: { status: 'pending' } }),
+      this.prisma.complaint.count({ where: { status: { not: 'closed' } } }),
+    ]);
+    return { groups: groups.map(({ branchId, city, status, _count }) => ({ branchId, city, status, count: _count._all })),
+      pendingConnections, pendingServiceRequests, openComplaints };
+  }
+
+  async monthlyGrowth(input: { city: string; branchIds: number[]; start: string; end: string }) {
+    const createdAt = { gte: new Date(input.start), lt: new Date(input.end) };
+    const scope: Prisma.CustomerWhereInput = { OR: [{ city: input.city }, { city: null, branchId: { in: input.branchIds } }] };
+    const [newCustomers, statusChanges] = await Promise.all([
+      this.prisma.customer.groupBy({ by: ['branchId'], where: { ...scope, createdAt }, _count: { _all: true } }),
+      this.prisma.customerHistory.findMany({
+        where: { customer: scope, action: 'status_changed', createdAt },
+        select: { customerId: true, customer: { select: { branchId: true } }, detail: true },
+      }),
+    ]);
+    const branches = new Map<number | null, { branchId: number | null; newCustomers: number; activated: number; suspended: number }>();
+    const entry = (branchId: number | null) => {
+      const row = branches.get(branchId) ?? { branchId, newCustomers: 0, activated: 0, suspended: 0 };
+      branches.set(branchId, row);
+      return row;
+    };
+    for (const group of newCustomers) entry(group.branchId).newCustomers = group._count._all;
+    const counted = new Set<string>();
+    for (const change of statusChanges) {
+      const to = (change.detail as { to?: string } | null)?.to;
+      if (to !== 'active' && to !== 'suspended') continue;
+      const key = `${change.customerId}:${to}`;
+      if (counted.has(key)) continue;
+      counted.add(key);
+      entry(change.customer.branchId)[to === 'active' ? 'activated' : 'suspended']++;
+    }
+    return [...branches.values()];
+  }
 
   async dashboard(cities: string[], dealerIds: number[] = [], branchIds: number[] = [], days = 30) {
     const rangeDays = [7, 30, 90].includes(days) ? days : 30;
@@ -149,11 +192,12 @@ export class InternalAdminService {
     if (/^\d{4}-\d{2}-\d{2}$/.test(query.createdTo || '')) {
       where.createdAt = { ...(where.createdAt as Prisma.DateTimeFilter | undefined), lt: new Date(`${query.createdTo}T00:00:00+05:00`) };
     }
+    const exactCnic = normalizeCnic(query.search);
     if (query.search) where.OR = [
       { username: { contains: query.search } },
       { fullName: { contains: query.search } },
       { phone: { contains: query.search } },
-      { cnic: { contains: query.search } },
+      ...(exactCnic ? [{ cnicLookup: cnicLookup(exactCnic) }] : []),
     ];
     const [items, total] = await Promise.all([
       this.prisma.customer.findMany({
@@ -165,9 +209,29 @@ export class InternalAdminService {
     return { items: items.map(this.publicCustomer), total, page, pageSize, pages: Math.ceil(total / pageSize) };
   }
 
+  async nextMonthBill(email: string, cities: string[], dealerIds: number[], branchIds: number[]) {
+    if (!email) throw new BadRequestException('Customer email is required');
+    const row = await this.prisma.customer.findFirst({
+      where: {
+        email,
+        ...(cities.length ? { city: { in: cities } } : {}),
+        ...(dealerIds.length ? { dealerId: { in: dealerIds } } : {}),
+        ...(branchIds.length ? { branchId: { in: branchIds } } : {}),
+      },
+      select: {
+        fullName: true, email: true, status: true, activeDiscount: true,
+        package: { include: { discounts: { where: { isActive: true } } } },
+        addons: { where: { status: 'active' }, include: { addonType: true } },
+      },
+    });
+    if (!row) throw new NotFoundException('Customer not found for this email');
+    const { packageMonthlyPkr, discountPkr, addOns, nextInvoicePkr } = this.billingSummary(row);
+    return { customerName: row.fullName, email: row.email, packageName: row.package?.name, packageMonthlyPkr, discountPkr, addOns, nextInvoicePkr };
+  }
+
   async customer(id: number) {
     const row = await this.prisma.customer.findUnique({
-      where: { id }, include: { package: true, activeDiscount: true, addons: { include: { addonType: true } }, devices: true, complaints: true, history: { orderBy: { createdAt: 'desc' }, take: 50 }, serviceRequests: { include: { currentPackage: true, requestedPackage: true, addonType: true, discount: true }, orderBy: { requestedAt: 'desc' } } },
+      where: { id }, include: { package: { include: { discounts: { where: { isActive: true } } } }, activeDiscount: true, addons: { include: { addonType: true } }, devices: true, complaints: true, history: { orderBy: { createdAt: 'desc' }, take: 50 }, serviceRequests: { include: { currentPackage: true, requestedPackage: true, addonType: true, discount: true }, orderBy: { requestedAt: 'desc' } } },
     });
     if (!row) throw new NotFoundException('Customer not found');
     const [connection, usage, radiusProfile] = await Promise.all([
@@ -179,7 +243,6 @@ export class InternalAdminService {
   }
 
   async createCustomer(body: any) {
-    this.require(body.username, 'username');
     this.require(body.fullName, 'fullName');
     this.require(body.password, 'password');
     this.require(body.city, 'city');
@@ -191,17 +254,10 @@ export class InternalAdminService {
     this.require(body.branchId, 'branchId');
     this.require(body.areaId, 'areaId');
     if (String(body.password).length < 6) throw new BadRequestException('Password must be at least 6 characters');
-    if (!/^[a-zA-Z0-9._-]{3,80}$/.test(String(body.username).trim())) {
-      throw new BadRequestException('Username must be 3-80 chars (letters, numbers, . _ -)');
-    }
-    if (!/^\d{5}-\d{7}-\d$/.test(String(body.cnic).trim())) {
-      throw new BadRequestException('CNIC must match 12345-1234567-1');
-    }
+    const identity = customerIdentity(body.email);
+    const cnic = requireCnic(body.cnic);
     if (!/^03\d{9}$/.test(String(body.phone).trim())) {
       throw new BadRequestException('Phone must be a Pakistani mobile like 03XXXXXXXXX');
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body.email).trim())) {
-      throw new BadRequestException('Email is invalid');
     }
     if (!['Islamabad', 'Karachi', 'Rawalpindi'].includes(body.city)) throw new BadRequestException('City must be Islamabad, Karachi or Rawalpindi');
 
@@ -219,16 +275,16 @@ export class InternalAdminService {
         if (!pkg?.isActive || pkg.retiredAt) throw new BadRequestException('Select a package available to new customers');
         const expiresAt = body.expiresAt ? new Date(body.expiresAt) : new Date();
         if (!body.expiresAt) expiresAt.setDate(expiresAt.getDate() + (status === 'active' ? (pkg.durationMonths || 1) * 30 : -1));
+        await assertAvailableIdentity(tx, identity);
         const customer = await tx.customer.create({
           data: {
-            username: String(body.username).trim().toLowerCase(),
+            ...identity,
             passwordHash,
             fullName: String(body.fullName).trim(),
             firstName: body.firstName || null,
             lastName: body.lastName || null,
-            cnic: String(body.cnic).trim(),
+            ...customerCnic(cnic),
             phone: String(body.phone).trim(),
-            email: String(body.email).trim().toLowerCase(),
             address: body.address || null,
             city: body.city,
             dealerId,
@@ -262,7 +318,7 @@ export class InternalAdminService {
         return this.publicCustomer(customer);
       });
     } catch (error: any) {
-      if (error?.code === 'P2002') throw new BadRequestException('Username already exists');
+      if (error?.code === 'P2002') throw identityConflict();
       throw error;
     }
   }
@@ -273,9 +329,10 @@ export class InternalAdminService {
     if (['city', 'dealerId', 'branchId', 'areaId', 'packageId'].some((key) => body[key] !== undefined)) {
       await this.assertActivationComplete(id);
     }
-    for (const key of ['fullName', 'firstName', 'lastName', 'cnic', 'phone', 'address', 'city']) if (body[key] !== undefined) allowed[key] = body[key];
+    for (const key of ['fullName', 'firstName', 'lastName', 'phone', 'address', 'city']) if (body[key] !== undefined) allowed[key] = body[key];
     for (const key of ['dealerId', 'branchId', 'areaId']) if (body[key] !== undefined) allowed[key] = body[key] ? Number(body[key]) : null;
-    if (body.email !== undefined) allowed.email = body.email?.toLowerCase() || null;
+    if (body.cnic !== undefined) Object.assign(allowed, customerCnic(body.cnic === null || body.cnic === '' ? null : requireCnic(body.cnic)));
+    if (body.email !== undefined) allowed.email = body.email == null || body.email === '' ? null : customerIdentity(body.email).email;
     if (body.packageId !== undefined) {
       allowed.packageId = body.packageId ? Number(body.packageId) : null;
     }
@@ -289,7 +346,8 @@ export class InternalAdminService {
         }
       }
       const customer = await tx.customer.update({ where: { id }, data: allowed, include: { package: true, activeDiscount: true } });
-      await tx.customerHistory.create({ data: { customerId: id, action: 'updated', detail: { ...allowed, actorId: body.actorId } } });
+      const { cnic, cnicLookup, ...history } = allowed;
+      await tx.customerHistory.create({ data: { customerId: id, action: 'updated', detail: { ...history, ...(body.cnic !== undefined ? { cnicChanged: true } : {}), actorId: body.actorId } } });
       return this.publicCustomer(customer);
     });
   }
@@ -401,7 +459,7 @@ export class InternalAdminService {
     return this.prisma.packageDiscount.update({ where: { id }, data, include: { package: true } });
   }
 
-  serviceRequests(query: any) {
+  async serviceRequests(query: any) {
     const where: Prisma.ServiceRequestWhereInput = {};
     if (query.status && ['pending', 'approved', 'rejected'].includes(query.status)) where.status = query.status;
     if (query.cities?.length || query.dealerIds?.length || query.branchIds?.length) where.customer = {
@@ -409,10 +467,11 @@ export class InternalAdminService {
       ...(query.dealerIds?.length ? { dealerId: { in: query.dealerIds } } : {}),
       ...(query.branchIds?.length ? { branchId: { in: query.branchIds } } : {}),
     };
-    return this.prisma.serviceRequest.findMany({
+    const requests = await this.prisma.serviceRequest.findMany({
       where, include: { customer: { select: { id: true, username: true, fullName: true, city: true, status: true, cnic: true, phone: true, email: true, packageId: true } }, currentPackage: true, requestedPackage: true, addonType: true, discount: true },
       orderBy: { requestedAt: 'desc' }, take: 300,
     });
+    return requests.map((request) => ({ ...request, customer: { ...request.customer, cnic: decryptCnic(request.customer.cnic, 'customer') } }));
   }
 
   async processServiceRequest(id: number, body: any) {
@@ -511,11 +570,11 @@ export class InternalAdminService {
   private require(value: any, name: string) { if (!value) throw new BadRequestException(`${name} is required`); }
   private billingSummary(customer: any) {
     const packageMonthlyPkr = Number(customer.package?.pricePkr ?? 0);
-    const discountValue = Number(customer.activeDiscount?.value ?? 0);
-    const discountPkr = customer.activeDiscount?.type === 'percentage'
-      ? Math.min(packageMonthlyPkr, packageMonthlyPkr * discountValue / 100)
-      : Math.min(packageMonthlyPkr, discountValue);
-    const netPackagePkr = Math.max(0, packageMonthlyPkr - discountPkr);
+    const assigned = customer.activeDiscount?.packageId === customer.package?.id ? customer.activeDiscount : null;
+    const discount = packageDiscount(packageMonthlyPkr, customer.package?.discounts ?? [], assigned);
+    const savings = discountPaisa(packageMonthlyPkr, discount);
+    const discountPkr = savings / 100;
+    const netPackagePkr = (Math.round(packageMonthlyPkr * 100) - savings) / 100;
     const addOns = (customer.addons ?? []).filter((item: any) => item.status === 'active').map((item: any) => ({
       code: item.addonCode, name: item.addonType.name, monthlyPkr: Number(item.addonType.pricePkr),
     }));
@@ -530,8 +589,8 @@ export class InternalAdminService {
     };
   }
   private publicCustomer = (customer: any) => {
-    const { passwordHash, ...safe } = customer;
-    return { ...safe, billingStatus: customer.status === 'active' ? 'paid' : 'unpaid' };
+    const { passwordHash, cnicLookup, cnic, ...safe } = customer;
+    return { ...safe, cnic: decryptCnic(cnic ?? null, 'customer'), billingStatus: customer.status === 'active' ? 'paid' : 'unpaid' };
   };
 
   private customerScope(cities: string[], dealerIds: number[], branchIds: number[]) {

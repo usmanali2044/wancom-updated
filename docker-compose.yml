@@ -42,6 +42,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      CNIC_ENCRYPTION_KEY: ${CUSTOMER_CNIC_ENCRYPTION_KEY}
       PORT: 3000
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/isp_customer
       JWT_SECRET: ${CUSTOMER_JWT_SECRET}
@@ -51,6 +52,7 @@ services:
       SENTIMENT_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
       BILLING_SERVICE_URL: http://billing-service:3002
       DEMO_GATEWAY_SECRET: ${DEMO_GATEWAY_SECRET}
+      PASSWORD_SETUP_PUBLIC_URL: ${PASSWORD_SETUP_PUBLIC_URL:-}
       APP_PUBLIC_URL: http://${PUBLIC_HOST}:3000
       WHATSAPP_NUMBER: ${WHATSAPP_NUMBER:-923001234567}
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
@@ -81,6 +83,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      CNIC_ENCRYPTION_KEY: ${ADMIN_CNIC_ENCRYPTION_KEY}
       PORT: 3001
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/isp_admin
       JWT_ACCESS_SECRET: ${ADMIN_JWT_ACCESS_SECRET}

@@ -55,6 +55,22 @@ publicConnectionRouter.get('/options', asyncHandler(async (_req, res) => {
   })) });
 }));
 
+publicConnectionRouter.post('/password-setup', asyncHandler(async (req, res) => {
+  const body = z.object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    password: z.string().min(8).max(72),
+    confirmPassword: z.string().max(72),
+  }).parse(req.body);
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { data } = await customerService.post('/connections/password-setup', body);
+    res.json(data);
+  } catch (error) {
+    if (error.response) throw error;
+    throw Object.assign(new Error('Password setup is temporarily unavailable'), { status: 502 });
+  }
+}));
+
 publicConnectionRouter.post('/', asyncHandler(async (req, res) => {
   const input = application.parse(req.body);
   const area = await prisma.area.findFirst({ where: { id: input.areaId, ...coveredArea }, select: areaSelect });
@@ -77,7 +93,7 @@ const reference = (req) => z.uuid().parse(req.params.id);
 async function change(req, action, fields = {}) {
   const id = reference(req);
   const { data } = await customerService.post(`/connections/${id}/${action}`, { ...fields, ...scope(req.user) },
-    action === 'review' ? { timeout: 45000 } : undefined);
+    ['review', 'install', 'resend-setup'].includes(action) ? { timeout: 45000 } : undefined);
   return data;
 }
 
@@ -106,6 +122,12 @@ connectionRouter.post('/:id/review', asyncHandler(async (req, res) => {
 connectionRouter.post('/:id/install', asyncHandler(async (req, res) => {
   const data = await change(req, 'install');
   if (data.changed) await audit(req, 'connection.installed', 'connection', data.id, { customerId: data.customerId });
+  res.json(data);
+}));
+
+connectionRouter.post('/:id/resend-setup', asyncHandler(async (req, res) => {
+  const data = await change(req, 'resend-setup');
+  await audit(req, 'connection.setup_email_retried', 'connection', reference(req), { sent: data.setupMailSent });
   res.json(data);
 }));
 

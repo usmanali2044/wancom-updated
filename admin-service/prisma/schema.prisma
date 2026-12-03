@@ -139,7 +139,7 @@ model Dealer {
   phone              String                    @db.VarChar(20)
   whatsapp           String?                   @db.VarChar(20)
   email              String?                   @unique @db.VarChar(160)
-  cnic               String?                   @db.VarChar(15)
+  cnic               String?                   @db.VarChar(128)
   address            String?                   @db.Text
   city               String?                   @db.VarChar(80)
   parentDealerId     Int?                      @map("parent_dealer_id")

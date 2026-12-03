@@ -77,7 +77,7 @@ export function BillingPaymentsPage() {
                 <td>{p.paymentNumber}</td>
                 <td>#{p.customerId}</td>
                 <td>{p.invoice?.invoiceNumber || p.invoiceId || '—'}</td>
-                <td>{p.method}</td>
+                <td>{p.method === 'safepay_sandbox' ? 'Safepay (Test Mode)' : p.method}</td>
                 <td>Rs {p.amount}</td>
                 <td><StatusBadge value={p.status} /></td>
                 <td>{p.providerReference || '—'}</td>

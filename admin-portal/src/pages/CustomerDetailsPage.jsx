@@ -24,7 +24,7 @@ function NetworkProvisioning({ customer, onSaved }) {
 
   return <form onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
     <h2>PPPoE provisioning</h2>
-    <p className="muted">The PPPoE username is {customer.username}.</p>
+    <p className="muted">The PPPoE username is {customer.radiusUsername ?? customer.username}.</p>
     <div className="form-grid">
       <label>PPPoE password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" minLength={12} maxLength={72} required/></label>
       <label>Static IPv4<input value={staticIp} onChange={(event) => setStaticIp(event.target.value)}/></label>

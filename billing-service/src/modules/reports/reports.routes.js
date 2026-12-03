@@ -1,13 +1,29 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { branchBillingRouter } from './branch-billing.routes.js';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { applyRoleMasking } from '../../lib/masking.js';
 import { httpError } from '../../middleware/error-handler.js';
 import { customerHistory, dashboardSummary, monthlySummary, paymentStatusReport } from './reports.service.js';
 import { prisma } from '../../db/prisma.js';
+import { cityMonthlyBilling, companySales } from './company-sales.js';
 
 export const reportsRouter = Router();
 reportsRouter.use('/branch-billing', branchBillingRouter);
+
+reportsRouter.get('/company-sales', asyncHandler(async (req, res) => {
+  if (req.actor?.actorRole !== 'super_admin') throw httpError(403, 'Super Admin access required');
+  res.json(await companySales());
+}));
+
+reportsRouter.post('/company-sales/monthly', asyncHandler(async (req, res) => {
+  if (req.actor?.actorRole !== 'super_admin') throw httpError(403, 'Super Admin access required');
+  const report = z.object({
+    city: z.string().min(1).max(80), branchIds: z.array(z.number().int().positive()),
+    start: z.coerce.date(), end: z.coerce.date(), priorStart: z.coerce.date(), priorEnd: z.coerce.date(), asOf: z.coerce.date(),
+  }).parse(req.body);
+  res.json(await cityMonthlyBilling(report));
+}));
 
 function scopedCities(actor) {
   if (actor?.actorRole === 'manager') return actor.actorCities || [];

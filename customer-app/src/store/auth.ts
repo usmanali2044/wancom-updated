@@ -6,6 +6,8 @@ export type PackageInfo = {
   downloadKbps: number;
   uploadKbps?: number;
   pricePkr: string | number;
+  netPricePkr?: number;
+  discount?: { type: 'percentage' | 'fixed'; value: number; amountPkr: number } | null;
   installationFeePkr?: string | number;
   durationMonths?: number;
 };

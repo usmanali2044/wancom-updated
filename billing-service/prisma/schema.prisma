@@ -33,6 +33,7 @@ enum InvoiceItemType {
 
 enum PaymentMethod {
   stripe
+  safepay_sandbox
   demo_card
   jazzcash
   easypaisa

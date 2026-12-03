@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { applyRoleMasking } from '../../lib/masking.js';
 import { httpError } from '../../middleware/error-handler.js';
+import { createSafepayCheckout, sandboxInvoiceForCustomer, verifySafepayCheckout } from '../safepay/safepay.service.js';
 import { createStripeCheckout, stripeCheckoutEnabled } from '../stripe/stripe.service.js';
 import { env } from '../../config/env.js';
 import {
@@ -88,9 +89,19 @@ paymentsRouter.post('/credits/adjustment', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-paymentsRouter.get('/checkout-capabilities', (req, res) => {
-  res.json({ stripeTestMode: stripeCheckoutEnabled });
-});
+paymentsRouter.get('/checkout-capabilities', asyncHandler(async (req, res) => {
+  const safepayInvoiceId = req.actor?.actorRole === 'customer' ? await sandboxInvoiceForCustomer(Number(req.actor.actorId)) : null;
+  res.json({ stripeTestMode: stripeCheckoutEnabled, safepayInvoiceId });
+}));
+
+for (const [route, operation] of [['safepay-checkout', createSafepayCheckout], ['safepay-verify', verifySafepayCheckout]]) {
+  paymentsRouter.post('/' + route, asyncHandler(async (req, res) => {
+    if (req.actor?.actorRole !== 'customer') throw httpError(403, 'Customer session required');
+    const invoiceId = Number(req.body.invoiceId);
+    if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw httpError(400, 'Invalid invoice ID');
+    res.json(await operation(Number(req.actor.actorId), invoiceId));
+  }));
+}
 
 paymentsRouter.post('/stripe-checkout', asyncHandler(async (req, res) => {
   if (req.actor?.actorRole !== 'customer') throw httpError(403, 'Customer session required');
