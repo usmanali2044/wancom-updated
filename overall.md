@@ -59,6 +59,7 @@ Key code: [Public and staff connection routes](admin-service/src/modules/connect
 
 ### Monthly billing, packages and network access
 
+- **Wholesale dealer billing:** Super Admin sets the PKR/Mbps rate under **Dealers**. The Dealer Owner signs in through `/dealer/login`, requests any whole Mbps capacity and sees its quoted monthly cost. Admin or Super Admin reviews requests on the dealer profile. First approval bills the current month in full. Later approvals start the following month. Monthly bills retain the approved request's rate, and payments update a bill after verification. The dealer can download its bill as a PDF. Apply `admin-service/prisma/manual-migrations/dealer_bandwidth_billing.sql` once when upgrading an existing Admin database that predates this feature, then regenerate Prisma Client.
 - Billing uses the subscriber's package, applicable add-ons and discounts when generating invoice items. It tracks due dates, credits, advance payments, payment history and notifications. Billing actions update access through Customer Service.
 - Package changes and add-on requests have staff approval flows. Catalog retirement closes enrollment in the package while existing subscribers retain it. A retirement email explains the effect of switching packages.
 - Customer Service owns the PPPoE credentials and access decision. FreeRADIUS calls the internal authorization and accounting endpoints. App and PPPoE credentials have separate roles. Active access and package settings determine the returned rate policy.

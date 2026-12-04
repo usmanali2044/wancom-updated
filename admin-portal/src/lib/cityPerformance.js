@@ -2,11 +2,12 @@ export const reportMoney = (paisa) => new Intl.NumberFormat('en-PK', {
   style: 'currency', currency: 'PKR', currencyDisplay: 'code',
 }).format(paisa / 100);
 
-export function cityPerformance(city, { branches, customers, sales }) {
+export function cityPerformance(city, { branch, branches, customers, sales }) {
   const sum = (rows, key) => rows.reduce((value, row) => value + row[key], 0);
   const cityBranches = branches.filter((branch) => branch.city === city);
   const branchIds = new Set(cityBranches.map(({ id }) => id));
-  const belongsToCity = (row) => (row.city || branches.find(({ id }) => id === row.branchId)?.city) === city;
+  const belongsToCity = (row) => branch ? row.branchId === branch.id
+    : (row.city || branches.find(({ id }) => id === row.branchId)?.city) === city;
   const subscriberGroups = customers.groups.filter(belongsToCity);
   const invoices = (sales.invoices ?? []).filter(belongsToCity);
   const collections = (rows, includes) => sum(rows.filter((row) => includes(row.branchId)), 'paisa');
@@ -23,7 +24,7 @@ export function cityPerformance(city, { branches, customers, sales }) {
   });
   const countStatus = (status) => sum(subscriberGroups.filter((group) => group.status === status), 'count');
   return {
-    city, monthly, includesTestPayments: sales.includesTestPayments,
+    city, branchName: branch?.name, monthly, includesTestPayments: sales.includesTestPayments,
     asOf: new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' }).format(new Date(sales.asOf)) + ' PKT',
     subscribers: sum(subscriberGroups, 'count'),
     active: countStatus('active'), expired: countStatus('expired'), suspended: countStatus('suspended'),

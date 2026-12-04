@@ -1,3 +1,4 @@
+import { requirePhone } from '../customers/phone';
 import { connectionDuplicateKey, customerCnic, decryptCnic, encryptCnic, normalizedAddress, requireCnic } from '../privacy/cnic';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -60,13 +61,14 @@ export class ConnectionsService {
     city: string; dealerId: number | null; branchId: number; areaId: number; areaName: string; packageId: number;
   }) {
     const identity = customerIdentity(input.email);
-    input = { ...input, email: identity.email };
+    input = { ...input, email: identity.email, phone: requirePhone(input.phone, true) };
+    const matchingPhones = [input.phone, `+92${input.phone.slice(1)}`];
     const cnic = requireCnic(input.cnic);
     const duplicateKey = connectionDuplicateKey(cnic, input.areaId, input.address);
     const replay = (row: { id: string; fullName: string; email: string; phone: string; address: string; cnic: string | null;
       areaId: number; packageId: number; latitude: number | null; longitude: number | null; notes: string | null;
       status: 'submitted' | 'approved' | 'rejected' }) => {
-      if (row.fullName !== input.fullName || row.email !== input.email || row.phone !== input.phone ||
+      if (row.fullName !== input.fullName || row.email !== input.email || !matchingPhones.includes(row.phone) ||
           row.address !== input.address || decryptCnic(row.cnic, 'connection') !== cnic || row.areaId !== input.areaId ||
           row.packageId !== input.packageId || row.latitude !== input.latitude || row.longitude !== input.longitude ||
           (row.notes ?? '') !== (input.notes ?? '')) {
@@ -79,11 +81,15 @@ export class ConnectionsService {
     await assertAvailableIdentity(this.prisma, identity);
     if (await this.prisma.connectionRequest.findFirst({
       where: { email: identity.email, status: 'submitted' }, select: { id: true },
-    })) throw new ConflictException('An application already exists for this email address');
+    })) {
+      const completed = await this.prisma.connectionRequest.findUnique({ where: { submissionKey: input.submissionKey } });
+      if (completed) return replay(completed);
+      throw new ConflictException('An application already exists for this email address');
+    }
     const legacy = await this.prisma.connectionRequest.findMany({
       where: {
         duplicateKey: null, cnic: null, areaId: input.areaId, status: { not: 'rejected' },
-        OR: [{ email: input.email }, { phone: { in: [input.phone, `0${input.phone.slice(3)}`] } }],
+        OR: [{ email: input.email }, { phone: { in: matchingPhones } }],
       },
       select: { address: true },
     });

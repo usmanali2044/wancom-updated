@@ -11,7 +11,7 @@ const desktopNavQuery = '(min-width: 761px)';
 
 const staffNavigation = [
   ['Subscribers', [
-    ['/dashboard', 'Overview', 'overview', 'dashboard'],
+    ['/dashboard', 'Subscriber Analytics', 'overview', 'dashboard'],
     ['/customers', 'Customers', 'customers', 'customers'],
     ['/connection-requests', 'New connections', 'connections', 'connectionRequests'],
     ['/service-requests', 'Service requests', 'requests', 'serviceRequests'],
@@ -39,16 +39,7 @@ const staffNavigation = [
   ]],
 ];
 
-function dealerNavigation(dealerId) {
-  return [
-    ['Subscribers', [
-      ['/dealer/dashboard', 'Overview', 'overview', 'dashboard'],
-      ['/customers', 'My customers', 'customers', 'customers'],
-      ...(dealerId ? [[`/dealers/${dealerId}`, 'My dealer', 'dealers', 'myDealer']] : []),
-    ]],
-    staffNavigation[1],
-  ];
-}
+const dealerNavigation = [['Dealer account', [['/dealer/dashboard', 'Bandwidth and bills', 'billing', 'dashboard']]]];
 
 export function DashboardLayout() {
   const staff = useAuthStore((state) => state.staff);
@@ -62,10 +53,10 @@ export function DashboardLayout() {
   const fieldPortal = staff?.role === 'technician';
   const home = fieldPortal ? '/technician-jobs' : dealerPortal ? '/dealer/dashboard' : '/dashboard';
   const portal = fieldPortal ? 'Technician portal' : dealerPortal ? 'Dealer portal' : staff?.role === 'manager' ? 'Branch portal' : 'Staff portal';
-  const superAdmin = canAccess(staff?.role, 'companyDashboard');
-  const groups = (fieldPortal ? [['Field operations', [['/technician-jobs', 'My jobs', 'technician', 'technicianJobs']]]] : dealerPortal ? dealerNavigation(staff.dealerId) : staffNavigation)
-    .map(([name, links]) => [name, superAdmin && name === 'Subscribers'
-      ? [['/dashboard', 'Dashboard', 'reports', 'companyDashboard'], ['/overview', 'Overview', 'overview', 'dashboard'], ...links.slice(1)]
+  const hasPerformanceDashboard = canAccess(staff?.role, 'companyDashboard');
+  const groups = (fieldPortal ? [['Field operations', [['/technician-jobs', 'My jobs', 'technician', 'technicianJobs']]]] : dealerPortal ? dealerNavigation : staffNavigation)
+    .map(([name, links]) => [name, hasPerformanceDashboard && name === 'Subscribers'
+      ? [['/dashboard', 'Dashboard', 'reports', 'companyDashboard'], ['/overview', 'Subscriber Analytics', 'overview', 'dashboard'], ...links.slice(1)]
       : links])
     .map(([name, links]) => [name, links.filter(([, , , area]) => canAccess(staff?.role, area))])
     .filter(([, links]) => links.length);

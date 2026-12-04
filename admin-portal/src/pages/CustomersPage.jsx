@@ -1,3 +1,4 @@
+import { PhoneInput } from '../components/PhoneInput.jsx';
 import { CnicInput } from '../components/CnicInput.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -197,7 +198,7 @@ function CustomerForm({ onClose, onSaved }) {
     if (!form.fullName.trim()) next.fullName = 'Full name is required';
     if (!/^\d{5}-\d{7}-\d$/.test(form.cnic.trim())) next.cnic = 'Enter all 13 digits';
     if (form.password.length < 6) next.password = 'Minimum 6 characters';
-    if (!/^03\d{9}$/.test(form.phone.trim())) next.phone = 'Use 03XXXXXXXXX';
+    if (!/^03[0-9]{9}$/.test(form.phone)) next.phone = 'Enter an 11-digit mobile number starting with 03.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = 'Valid email required';
     if (!form.packageId) next.packageId = 'Mbps package is required';
     if (needsManager && !form.managerId) next.managerId = 'Assign a city manager';
@@ -248,7 +249,7 @@ function CustomerForm({ onClose, onSaved }) {
       <label>Full name<input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })}/>{fieldErrors.fullName && <small className="form-error">{fieldErrors.fullName}</small>}</label>
       <label>CNIC<CnicInput required value={form.cnic} onChange={(cnic) => setForm({ ...form, cnic })}/>{fieldErrors.cnic && <small className="form-error">{fieldErrors.cnic}</small>}</label>
       <label>Temporary password<input required minLength="6" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/>{fieldErrors.password && <small className="form-error">{fieldErrors.password}</small>}</label>
-      <label>Phone<input required placeholder="03001234567" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/>{fieldErrors.phone && <small className="form-error">{fieldErrors.phone}</small>}</label>
+      <label>Phone<PhoneInput mobile required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/>{fieldErrors.phone && <small className="form-error">{fieldErrors.phone}</small>}</label>
       <label>Email<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/>{fieldErrors.email && <small className="form-error">{fieldErrors.email}</small>}<small>The app username is the part before @.</small></label>
       <label>Address<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })}/></label>
       <label>Service status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active / paid</option><option value="expired">Expired / unpaid</option><option value="suspended">Suspended</option></select></label>

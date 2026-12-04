@@ -8,25 +8,29 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockPackage, offeredPackage } from '../packages/package-availability';
 import { hasDeliveryAddress } from '../mail/mail.service';
+import { optionalPhone, requirePhone } from '../customers/phone';
 
 @Injectable()
 export class InternalAdminService {
   constructor(private readonly prisma: PrismaService, private readonly network: NetworkService) {}
 
-  async companyDashboard() {
+  async companyDashboard(branchId?: number) {
+    const scope = branchId === undefined ? {} : { branchId };
     const [groups, pendingConnections, pendingServiceRequests, openComplaints] = await Promise.all([
-      this.prisma.customer.groupBy({ by: ['branchId', 'city', 'status'], _count: { _all: true } }),
-      this.prisma.connectionRequest.count({ where: { status: 'submitted' } }),
-      this.prisma.serviceRequest.count({ where: { status: 'pending' } }),
-      this.prisma.complaint.count({ where: { status: { not: 'closed' } } }),
+      this.prisma.customer.groupBy({ by: ['branchId', 'city', 'status'], where: scope, _count: { _all: true } }),
+      this.prisma.connectionRequest.count({ where: { ...scope, status: 'submitted' } }),
+      this.prisma.serviceRequest.count({ where: { status: 'pending', customer: scope } }),
+      this.prisma.complaint.count({ where: { status: { not: 'closed' }, customer: scope } }),
     ]);
     return { groups: groups.map(({ branchId, city, status, _count }) => ({ branchId, city, status, count: _count._all })),
       pendingConnections, pendingServiceRequests, openComplaints };
   }
 
-  async monthlyGrowth(input: { city: string; branchIds: number[]; start: string; end: string }) {
+  async monthlyGrowth(input: { city: string; branchIds: number[]; start: string; end: string; branchOnly?: boolean }) {
     const createdAt = { gte: new Date(input.start), lt: new Date(input.end) };
-    const scope: Prisma.CustomerWhereInput = { OR: [{ city: input.city }, { city: null, branchId: { in: input.branchIds } }] };
+    const branchId = { in: input.branchIds };
+    const scope: Prisma.CustomerWhereInput = input.branchOnly ? { branchId }
+      : { OR: [{ city: input.city }, { city: null, branchId }] };
     const [newCustomers, statusChanges] = await Promise.all([
       this.prisma.customer.groupBy({ by: ['branchId'], where: { ...scope, createdAt }, _count: { _all: true } }),
       this.prisma.customerHistory.findMany({
@@ -256,9 +260,7 @@ export class InternalAdminService {
     if (String(body.password).length < 6) throw new BadRequestException('Password must be at least 6 characters');
     const identity = customerIdentity(body.email);
     const cnic = requireCnic(body.cnic);
-    if (!/^03\d{9}$/.test(String(body.phone).trim())) {
-      throw new BadRequestException('Phone must be a Pakistani mobile like 03XXXXXXXXX');
-    }
+    const phone = requirePhone(body.phone, true);
     if (!['Islamabad', 'Karachi', 'Rawalpindi'].includes(body.city)) throw new BadRequestException('City must be Islamabad, Karachi or Rawalpindi');
 
     const dealerId = Number(body.dealerId);
@@ -284,7 +286,7 @@ export class InternalAdminService {
             firstName: body.firstName || null,
             lastName: body.lastName || null,
             ...customerCnic(cnic),
-            phone: String(body.phone).trim(),
+            phone,
             address: body.address || null,
             city: body.city,
             dealerId,
@@ -329,7 +331,8 @@ export class InternalAdminService {
     if (['city', 'dealerId', 'branchId', 'areaId', 'packageId'].some((key) => body[key] !== undefined)) {
       await this.assertActivationComplete(id);
     }
-    for (const key of ['fullName', 'firstName', 'lastName', 'phone', 'address', 'city']) if (body[key] !== undefined) allowed[key] = body[key];
+    for (const key of ['fullName', 'firstName', 'lastName', 'address', 'city']) if (body[key] !== undefined) allowed[key] = body[key];
+    if (body.phone !== undefined) allowed.phone = optionalPhone(body.phone);
     for (const key of ['dealerId', 'branchId', 'areaId']) if (body[key] !== undefined) allowed[key] = body[key] ? Number(body[key]) : null;
     if (body.cnic !== undefined) Object.assign(allowed, customerCnic(body.cnic === null || body.cnic === '' ? null : requireCnic(body.cnic)));
     if (body.email !== undefined) allowed.email = body.email == null || body.email === '' ? null : customerIdentity(body.email).email;
@@ -437,6 +440,17 @@ export class InternalAdminService {
     return this.prisma.addonType.update({ where: { code }, data });
   }
 
+  async deleteAddon(code: string) {
+    const { count } = await this.prisma.addonType.deleteMany({
+      where: { code, addons: { none: {} }, requests: { none: {} } },
+    });
+    if (count) return { deleted: true };
+    if (await this.prisma.addonType.findUnique({ where: { code }, select: { code: true } })) {
+      throw new ConflictException('This add-on is linked to a customer or service request. Disable it from Edit to stop new requests.');
+    }
+    return { deleted: false };
+  }
+
   discounts() {
     return this.prisma.packageDiscount.findMany({ include: { package: true, _count: { select: { customers: true } } }, orderBy: { createdAt: 'desc' } });
   }
@@ -457,6 +471,18 @@ export class InternalAdminService {
     if (data.value !== undefined) data.value = Number(data.value);
     if (data.startsAt) data.startsAt = new Date(data.startsAt); if (data.endsAt) data.endsAt = new Date(data.endsAt);
     return this.prisma.packageDiscount.update({ where: { id }, data, include: { package: true } });
+  }
+
+  async deleteDiscount(id: number) {
+    if (!Number.isSafeInteger(id) || id < 1) throw new BadRequestException('Invalid discount ID');
+    const { count } = await this.prisma.packageDiscount.deleteMany({
+      where: { id, customers: { none: {} }, requests: { none: {} } },
+    });
+    if (count) return { deleted: true };
+    if (await this.prisma.packageDiscount.findUnique({ where: { id }, select: { id: true } })) {
+      throw new ConflictException('This discount is linked to a customer or service request.');
+    }
+    return { deleted: false };
   }
 
   async serviceRequests(query: any) {

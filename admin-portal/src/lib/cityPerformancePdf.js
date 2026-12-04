@@ -3,7 +3,8 @@ import { reportMoney } from './cityPerformance.js';
 
 export function cityPerformancePdf(report, logo, statement) {
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  pdf.setProperties({ title: `WANCOM - ${report.city} performance report`, author: 'WANCOM' });
+  const area = report.branchName ? `${report.branchName} (${report.city})` : report.city;
+  pdf.setProperties({ title: `WANCOM - ${area} performance report`, author: 'WANCOM' });
   const money = (paisa) => reportMoney(paisa).replace(/\s/g, ' ');
   const ink = '#172b39';
   const muted = '#52656d';
@@ -18,14 +19,14 @@ export function cityPerformancePdf(report, logo, statement) {
     pdf.text(String(text), x, y, { align });
   }
 
-  function header(title = 'Monthly city statement') {
+  function header(title = report.branchName ? 'Monthly branch statement' : 'Monthly city statement') {
     pdf.setFillColor(teal);
     pdf.rect(0, 0, 210, 42, 'F');
     pdf.setFillColor('#ffffff');
     pdf.roundedRect(149, 10, 45, 20, 2, 2, 'F');
     pdf.addImage(logo, 'PNG', 151, 13, 41, 14, 'wancom-logo');
     label(title, left, 24, { color: '#ffffff', bold: true, size: 21 });
-    label(`${report.city}  |  As of ${report.asOf}`, left, 34, { color: '#ffffff' });
+    label(`${area}  |  As of ${report.asOf}`, left, 34, { color: '#ffffff' });
   }
 
   header();
@@ -124,7 +125,7 @@ export function cityPerformancePdf(report, logo, statement) {
     pdf.addPage();
     detailHeader();
     label(statement.title, left, 52, { size: 14, bold: true });
-    label('Billed vs collected', left, 60, { size: 10, bold: true });
+    label('Subscriber billing vs collections', left, 60, { size: 10, bold: true });
     const maximum = Math.max(1, ...statement.comparison.flatMap(({ billed, collected }) => [billed, collected]));
     statement.comparison.forEach((row, index) => {
       const top = 68 + index * 20;

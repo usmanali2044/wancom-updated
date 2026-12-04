@@ -5,15 +5,29 @@ import { prisma } from '../../lib/prisma.js';
 import { customerService } from '../../integrations/customer-service.client.js';
 import { billingHeaders, billingService } from '../../integrations/billing-service.client.js';
 import { allowRoles, requirePermission, scopedCities, scopedDealerIds, scopedBranchIds } from '../../middleware/auth.js';
+import { cityDealerCollections, companyDealerCollections } from './dealer-collections.js';
 
 export const dashboardRouter = Router();
 const monthQuery = z.object({
   city: z.string().trim().min(1).max(80),
   month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
 });
+const branchMonthQuery = monthQuery.pick({ month: true }).strict();
+const branchSelect = { id: true, name: true, city: true, isActive: true };
 
-dashboardRouter.get('/company/monthly-report', allowRoles('super_admin'), asyncHandler(async (req, res) => {
-  const { city, month } = monthQuery.parse(req.query);
+async function assignedManagerBranch(user) {
+  const branchIds = scopedBranchIds(user);
+  const branch = branchIds.length === 1 ? await prisma.branch.findFirst({
+    where: { id: branchIds[0], dealerId: user.dealerId, city: { in: scopedCities(user) }, isActive: true },
+    select: branchSelect,
+  }) : null;
+  if (!branch) throw Object.assign(new Error('No active branch is available in your assigned scope'), { status: 403 });
+  return branch;
+}
+
+const monthlyReport = asyncHandler(async (req, res) => {
+  const branchOnly = req.user.role === 'manager';
+  const { city, month } = branchOnly ? branchMonthQuery.parse(req.query) : monthQuery.parse(req.query);
   const [year, monthNumber] = month.split('-').map(Number);
   const midnight = (offset) => new Date(Date.UTC(year, monthNumber - 1 + offset, 1) - 18_000_000);
   const asOf = new Date();
@@ -23,22 +37,39 @@ dashboardRouter.get('/company/monthly-report', allowRoles('super_admin'), asyncH
   const end = close <= asOf ? close : asOf;
   const priorStart = midnight(-1);
   const priorEnd = close <= asOf ? start : new Date(Math.min(start.getTime(), priorStart.getTime() + (end - start)));
-  const branches = await prisma.branch.findMany({ where: { city }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+  const branches = branchOnly ? [await assignedManagerBranch(req.user)]
+    : await prisma.branch.findMany({ where: { city }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
   const branchIds = branches.map(({ id }) => id);
-  const scope = { city, branchIds, start, end };
-  const [{ data: billing }, { data: growth }] = await Promise.all([
-    billingService.post('/internal/reports/company-sales/monthly', { ...scope, priorStart, priorEnd, asOf }, { headers: billingHeaders(req.user, req.headers['x-request-id']) }),
-    customerService.post('/company-dashboard/monthly', scope),
+  const scope = { city: branchOnly ? branches[0].city : city, branchIds, start, end };
+  const headers = billingHeaders(req.user, req.headers['x-request-id']);
+  const [{ data: billing }, { data: growth }, wholesale] = await Promise.all([
+    branchOnly
+      ? billingService.post('/internal/reports/branch-sales/monthly', { start, end, priorStart, priorEnd, asOf }, { headers })
+      : billingService.post('/internal/reports/company-sales/monthly', { ...scope, priorStart, priorEnd, asOf }, { headers }),
+    customerService.post('/company-dashboard/monthly', { ...scope, branchOnly }),
+    branchOnly ? null : cityDealerCollections(city, start, end),
   ]);
-  res.set('Cache-Control', 'no-store').json({ month, partial: end === asOf, asOf, branches, billing, growth });
+  res.set('Cache-Control', 'no-store').json({ month, partial: end === asOf, asOf, branches, billing, growth,
+    ...(wholesale ? { wholesale } : {}) });
+});
+dashboardRouter.get('/company/monthly-report', allowRoles('super_admin'), monthlyReport);
+dashboardRouter.get('/branch/monthly-report', allowRoles('manager'), monthlyReport);
+dashboardRouter.get('/branch', allowRoles('manager'), asyncHandler(async (req, res) => {
+  const branch = await assignedManagerBranch(req.user);
+  const [{ data: customers }, { data: sales }] = await Promise.all([
+    customerService.get(`/company-dashboard/branch/${branch.id}`),
+    billingService.get('/internal/reports/branch-sales', { headers: billingHeaders(req.user, req.headers['x-request-id']) }),
+  ]);
+  res.set('Cache-Control', 'no-store').json({ branch, branches: [branch], customers, sales });
 }));
 dashboardRouter.get('/company', allowRoles('super_admin'), asyncHandler(async (req, res) => {
   const [branches, { data: customers }, { data: sales }] = await Promise.all([
-    prisma.branch.findMany({ select: { id: true, name: true, city: true, isActive: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+    prisma.branch.findMany({ select: branchSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
     customerService.get('/company-dashboard'),
     billingService.get('/internal/reports/company-sales', { headers: billingHeaders(req.user, req.headers['x-request-id']) }),
   ]);
-  res.set('Cache-Control', 'no-store').json({ branches, customers, sales });
+  const wholesale = await companyDealerCollections(sales);
+  res.set('Cache-Control', 'no-store').json({ branches, customers, sales, wholesale });
 }));
 dashboardRouter.get('/', requirePermission('dashboard', 'read'), asyncHandler(async (req, res) => {
   const cities = scopedCities(req.user);

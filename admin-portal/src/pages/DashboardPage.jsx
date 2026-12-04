@@ -131,7 +131,7 @@ export function DashboardPage() {
   return <div className="ops" data-stale={dashboard.isPlaceholderData ? 'true' : 'false'}>
     <header className="ops-head">
       <div>
-        <h1>Subscribers</h1>
+        <h1>Subscriber Analytics</h1>
         <p className="ops-scope">{scope}</p>
       </div>
       <div className="ops-controls">

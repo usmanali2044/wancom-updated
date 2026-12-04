@@ -16,11 +16,33 @@ reportsRouter.get('/company-sales', asyncHandler(async (req, res) => {
   res.json(await companySales());
 }));
 
+function assignedReportBranch(actor) {
+  const [branch] = actor?.actorBranchIds ?? [];
+  if (actor?.actorRole !== 'manager' || actor.actorBranchIds.length !== 1 || !Number.isSafeInteger(branch) || branch < 1) {
+    throw httpError(403, 'An assigned manager branch is required');
+  }
+  return branch;
+}
+
+const reportDates = {
+  start: z.coerce.date(), end: z.coerce.date(), priorStart: z.coerce.date(), priorEnd: z.coerce.date(), asOf: z.coerce.date(),
+};
+
+reportsRouter.get('/branch-sales', asyncHandler(async (req, res) => {
+  res.json(await companySales(new Date(), assignedReportBranch(req.actor)));
+}));
+
+reportsRouter.post('/branch-sales/monthly', asyncHandler(async (req, res) => {
+  const branchId = assignedReportBranch(req.actor);
+  const report = z.object(reportDates).strict().parse(req.body);
+  res.json(await cityMonthlyBilling({ ...report, branchIds: [branchId], branchOnly: true }));
+}));
+
 reportsRouter.post('/company-sales/monthly', asyncHandler(async (req, res) => {
   if (req.actor?.actorRole !== 'super_admin') throw httpError(403, 'Super Admin access required');
   const report = z.object({
     city: z.string().min(1).max(80), branchIds: z.array(z.number().int().positive()),
-    start: z.coerce.date(), end: z.coerce.date(), priorStart: z.coerce.date(), priorEnd: z.coerce.date(), asOf: z.coerce.date(),
+    ...reportDates,
   }).parse(req.body);
   res.json(await cityMonthlyBilling(report));
 }));

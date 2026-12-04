@@ -21,6 +21,7 @@ body { background: #f3f6f3; transition: background .2s ease, color .2s ease; }
 .catalog-copy small { line-height: 1.45; overflow-wrap: anywhere; }
 .catalog-price { white-space: nowrap; color: var(--ink); }
 .catalog-edit { padding: 8px 10px; white-space: nowrap; }
+.catalog-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .billing-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
 .billing-grid > div { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
 .billing-grid small { color: var(--muted); }

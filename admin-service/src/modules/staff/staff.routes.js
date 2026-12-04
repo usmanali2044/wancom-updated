@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
+import { optionalPhoneNumber } from '../../lib/phone.js';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
@@ -9,15 +10,17 @@ import { requirePermission } from '../../middleware/auth.js';
 export const staffRouter = Router();
 staffRouter.use(requirePermission('staff', 'read'));
 const allRoles = ['super_admin', 'admin', 'manager', 'finance', 'noc', 'support', 'technician', 'dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'];
+const dealerRoles = ['dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'];
 const staffSelect = { id: true, username: true, name: true, email: true, phone: true, employeeCode: true, role: true, status: true, dealerId: true, dealer: { select: { id: true, code: true, businessName: true } }, allowedDealerIds: true, allowedBranchIds: true, createdAt: true, locations: { include: { location: true } }, permissions: true };
 const schema = z.object({
-  username: z.string().min(3).max(100).optional(), name: z.string().min(2), email: z.string().email(), phone: z.string().max(20).optional(), employeeCode: z.string().max(50).optional(), password: z.string().min(8).optional(),
+  username: z.string().trim().min(3).max(100).optional(), name: z.string().trim().min(2).max(120), email: z.string().trim().email().max(160), phone: optionalPhoneNumber, employeeCode: z.string().trim().max(50).optional(), password: z.string().min(8).optional(),
   role: z.enum(allRoles), status: z.enum(['active', 'disabled']).optional(), dealerId: z.number().int().positive().nullable().optional(),
   allowedDealerIds: z.array(z.number().int().positive()).default([]), allowedBranchIds: z.array(z.number().int().positive()).default([]),
   locationIds: z.array(z.number().int().positive()).default([]),
 });
 
 function assertCanManage(actor, targetRole) {
+  if (dealerRoles.includes(targetRole)) throw Object.assign(new Error('Manage dealer access on the Dealers page'), { status: 403 });
   const adminRoles = ['manager', 'finance', 'noc', 'support', 'technician'];
   if (actor.role === 'admin' && !adminRoles.includes(targetRole)) { const error = new Error('Admins can manage manager, finance, NOC, support, and technician accounts only'); error.status = 403; throw error; }
 }
@@ -38,7 +41,8 @@ async function assertManagerScope(role, dealerId, branchIds, locationIds) {
 }
 
 staffRouter.get('/', asyncHandler(async (req, res) => {
-  const where = req.user.role === 'admin' ? { role: { in: ['manager', 'finance', 'noc', 'support', 'technician'] } } : {};
+  const where = req.user.role === 'admin' ? { role: { in: ['manager', 'finance', 'noc', 'support', 'technician'] } }
+    : { role: { notIn: dealerRoles } };
   res.json(await prisma.staffUser.findMany({ where, select: staffSelect, orderBy: { createdAt: 'desc' } }));
 }));
 
@@ -47,14 +51,34 @@ staffRouter.post('/', requirePermission('staff', 'manage'), asyncHandler(async (
   if (body.role === 'manager' && body.dealerId) return res.status(400).json({ message: 'Assign new managers to a WANCOM location branch' });
   assertDealerAssignment(body.role, body.dealerId);
   await assertManagerScope(body.role, body.dealerId, body.allowedBranchIds, body.locationIds);
-  const created = await prisma.staffUser.create({ data: {
-    username: body.username?.trim().toLowerCase() || null, name: body.name, email: body.email.toLowerCase(), phone: body.phone || null, employeeCode: body.employeeCode || null, passwordHash: await bcrypt.hash(body.password, 10), role: body.role,
-    dealerId: body.dealerId || null, allowedDealerIds: body.allowedDealerIds, allowedBranchIds: body.allowedBranchIds,
-    status: body.status || 'active', createdBy: req.user.id,
-    locations: { create: body.locationIds.map((locationId) => ({ locationId })) },
-  }, select: staffSelect });
-  if (created.role === 'technician') await prisma.technician.upsert({ where: { staffId: created.id }, create: { staffId: created.id }, update: {} });
-  await audit(req, 'staff.created', 'staff', created.id, { role: created.role }); res.status(201).json(created);
+  const passwordHash = await bcrypt.hash(body.password, 10);
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const staff = await tx.staffUser.create({ data: {
+        username: body.username?.toLowerCase() || null, name: body.name, email: body.email.toLowerCase(),
+        phone: body.phone || null, employeeCode: body.employeeCode || null, passwordHash, role: body.role,
+        dealerId: body.dealerId || null, allowedDealerIds: body.allowedDealerIds, allowedBranchIds: body.allowedBranchIds,
+        status: body.status || 'active', createdBy: req.user.id,
+        locations: { create: body.locationIds.map((locationId) => ({ locationId })) },
+        ...(body.role === 'technician' ? { technician: { create: {} } } : {}),
+      }, select: staffSelect });
+      await audit(req, 'staff.created', 'staff', staff.id, { role: staff.role }, tx);
+      return staff;
+    });
+    res.status(201).json(created);
+  } catch (error) {
+    if (error.code !== 'P2002') throw error;
+    const fields = [
+      ['username', 'Username', body.username],
+      ['email', 'Email address', body.email],
+      ['employeeCode', 'Employee code', body.employeeCode],
+    ];
+    const conflicts = await Promise.all(fields.map(async ([key, label, value]) =>
+      value && await prisma.staffUser.findFirst({ where: { [key]: value }, select: { id: true } }) ? label : null));
+    const existing = conflicts.filter(Boolean);
+    if (!existing.length) throw error;
+    res.status(409).json({ message: `Already in use: ${existing.join(', ')}. Enter a different value and try again.` });
+  }
 }));
 
 staffRouter.patch('/:id', requirePermission('staff', 'manage'), asyncHandler(async (req, res) => {
@@ -81,6 +105,7 @@ staffRouter.delete('/:id', requirePermission('staff', 'delete'), asyncHandler(as
   const id = Number(req.params.id); if (id === req.user.id) return res.status(400).json({ message: 'You cannot delete your own account' });
   const current = await prisma.staffUser.findUnique({ where: { id } }); if (!current) return res.status(404).json({ message: 'Staff user not found' });
   if (current.role === 'super_admin') return res.status(400).json({ message: 'Super Admin accounts cannot be deleted here' });
+  assertCanManage(req.user, current.role);
   const confirmation = z.object({ confirmationName: z.string() }).parse(req.body);
   if (confirmation.confirmationName.trim() !== current.name) return res.status(400).json({ message: 'Enter the exact staff name to confirm deletion' });
   await prisma.staffUser.delete({ where: { id } });

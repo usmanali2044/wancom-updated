@@ -166,6 +166,8 @@ model Dealer {
   ispPayments        DealerIspPayment[]
   commissions        DealerCommission[]
   walletTransactions DealerWalletTransaction[]
+  bandwidthRequests  DealerBandwidthRequest[]
+  bandwidthBills     DealerBandwidthBill[]
 
   @@index([city, status])
   @@map("dealers")
@@ -243,9 +245,52 @@ model DealerIspPayment {
   notes              String?   @db.Text
   createdAt          DateTime  @default(now()) @map("created_at")
   dealer             Dealer    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  bandwidthBillId    Int?      @map("bandwidth_bill_id")
+  bandwidthBill      DealerBandwidthBill? @relation(fields: [bandwidthBillId], references: [id], onDelete: Restrict)
+  receipt            DealerPaymentReceipt?
 
   @@index([dealerId, paymentDate])
   @@map("dealer_isp_payments")
+}
+
+model DealerPaymentReceipt {
+  paymentId Int              @id @map("payment_id")
+  payment   DealerIspPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  mimeType  String           @map("mime_type") @db.VarChar(32)
+  image     Bytes            @db.MediumBlob
+
+  @@map("dealer_payment_receipts")
+}
+
+model DealerBandwidthRequest {
+  id             Int      @id @default(autoincrement())
+  dealerId       Int      @map("dealer_id")
+  dealer         Dealer   @relation(fields: [dealerId], references: [id], onDelete: Restrict)
+  mbps           Int
+  unitRate       Decimal  @map("unit_rate") @db.Decimal(12, 2)
+  status         String   @default("pending") @db.VarChar(20)
+  effectiveMonth String?  @map("effective_month") @db.Char(7)
+  note           String?  @db.VarChar(400)
+  createdAt      DateTime @default(now()) @map("created_at")
+  reviewedAt     DateTime? @map("reviewed_at")
+  @@unique([dealerId, effectiveMonth])
+  @@index([dealerId, status])
+  @@map("dealer_bandwidth_requests")
+}
+
+model DealerBandwidthBill {
+  id          Int      @id @default(autoincrement())
+  dealerId    Int      @map("dealer_id")
+  dealer      Dealer   @relation(fields: [dealerId], references: [id], onDelete: Restrict)
+  month       String   @db.Char(7)
+  mbps        Int
+  unitRate    Decimal  @map("unit_rate") @db.Decimal(12, 2)
+  amount      Decimal  @db.Decimal(12, 2)
+  paidAmount  Decimal  @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  dueDate     DateTime @map("due_date") @db.Date
+  payments    DealerIspPayment[]
+  @@unique([dealerId, month])
+  @@map("dealer_bandwidth_bills")
 }
 
 model DealerCommission {

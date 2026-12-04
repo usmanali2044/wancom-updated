@@ -27,6 +27,7 @@ import { BranchBillingReportPage } from '../pages/BranchBillingReportPage.jsx';
 import { BillingReportsPage } from '../pages/BillingReportsPage.jsx';
 import { DealersPage } from '../pages/DealersPage.jsx';
 import { DealerDetailsPage } from '../pages/DealerDetailsPage.jsx';
+import { DealerBandwidthPage } from '../pages/DealerBandwidthPage.jsx';
 import { SystemConfigPage } from '../pages/SystemConfigPage.jsx';
 import { OltDevicesPage } from '../pages/OltDevicesPage.jsx';
 import { TechnicianJobsPage } from '../pages/TechnicianJobsPage.jsx';
@@ -51,7 +52,7 @@ function Protected() {
   if (staff) {
     if (staff.role === 'technician' && pathname !== '/technician-jobs') return <Navigate to="/technician-jobs" replace/>;
     if (pathname === '/dealer/dashboard' && !isDealerRole(staff.role)) return <Navigate to="/dashboard" replace/>;
-    if (pathname === '/dashboard' && isDealerRole(staff.role)) return <Navigate to="/dealer/dashboard" replace/>;
+    if (isDealerRole(staff.role) && pathname !== '/dealer/dashboard') return <Navigate to="/dealer/dashboard" replace/>;
     return <Outlet/>;
   }
   return <Navigate to={pathname.startsWith('/dealer/') ? '/dealer/login' : '/login'}
@@ -78,7 +79,7 @@ export const router = createBrowserRouter([
   { element: <Protected/>, children: [{ element: <DashboardLayout/>, children: [
     { path: '/dashboard', element: <StaffHome/> },
     { path: '/overview', element: <RoleRoute area="companyDashboard"><DashboardPage/></RoleRoute> },
-    { path: '/dealer/dashboard', element: <DashboardPage/> },
+    { path: '/dealer/dashboard', element: <DealerBandwidthPage/> },
     { path: '/customers', element: <RoleRoute area="customers"><CustomersPage/></RoleRoute> },
     { path: '/customers/:id', element: <RoleRoute area="customers"><CustomerDetailsPage/></RoleRoute> },
     { path: '/staff', element: <RoleRoute area="staff"><StaffUsersPage/></RoleRoute> },

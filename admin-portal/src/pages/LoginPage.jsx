@@ -75,7 +75,6 @@ export function LoginPage({ dealerPortal = false }) {
         <button type="submit" className="operator-sign-in" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={18} aria-hidden="true"/>
         </button>
-        {dealerPortal && <Link className="operator-new-connection" to="/apply">Apply for a connection <ArrowRight size={17} aria-hidden="true"/></Link>}
         <div className="operator-access-links">
           <Link to={dealerPortal ? '/login' : '/dealer/login'} state={state}>
             {dealerPortal ? 'Staff sign in' : 'Dealer sign in'}

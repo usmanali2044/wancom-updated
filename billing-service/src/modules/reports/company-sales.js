@@ -9,25 +9,26 @@ if (includesTestPayments) methods.push('safepay_sandbox', 'demo_card', 'stripe')
 const bookedPayment = { status: 'succeeded', method: { in: methods } };
 const invoiceStatuses = ['issued', 'partial', 'overdue', 'paid'];
 
-export async function companySales(now = new Date()) {
+export async function companySales(now = new Date(), branchId) {
+  const scope = branchId === undefined ? {} : { branchId };
   const { year, month } = karachiParts(now);
   const months = Array.from({ length: 6 }, (_, index) => new Date(Date.UTC(year, month - 6 + index, 1)));
   const monthStart = (date) => new Date(date.getTime() - 5 * 60 * 60 * 1000);
   const [allTime, invoiceGroups, ...monthly] = await Promise.all([
-    prisma.payment.groupBy({ by: ['branchId'], where: bookedPayment, _sum: { amount: true } }),
+    prisma.payment.groupBy({ by: ['branchId'], where: { ...bookedPayment, ...scope }, _sum: { amount: true } }),
     prisma.invoice.groupBy({
       by: ['branchId', 'city', 'status'],
-      where: { status: { in: invoiceStatuses } },
+      where: { ...scope, status: { in: invoiceStatuses } },
       _count: { _all: true },
       _sum: { balanceDue: true },
     }),
     ...months.map((date, index) => {
       const range = { gte: monthStart(date), lt: months[index + 1] ? monthStart(months[index + 1]) : now };
       return Promise.all([
-        prisma.payment.groupBy({ by: ['branchId'], where: { ...bookedPayment, receivedAt: range }, _sum: { amount: true } }),
+        prisma.payment.groupBy({ by: ['branchId'], where: { ...bookedPayment, ...scope, receivedAt: range }, _sum: { amount: true } }),
         prisma.invoice.groupBy({
           by: ['branchId', 'city'],
-          where: { issuedAt: range, status: { in: invoiceStatuses } },
+          where: { ...scope, issuedAt: range, status: { in: invoiceStatuses } },
           _sum: { total: true }, _count: { _all: true },
         }),
       ]);
@@ -45,9 +46,9 @@ export async function companySales(now = new Date()) {
   })), asOf: now.toISOString() };
 }
 
-export async function cityMonthlyBilling({ city, branchIds, start, end, priorStart, priorEnd, asOf }) {
+export async function cityMonthlyBilling({ city, branchIds, start, end, priorStart, priorEnd, asOf, branchOnly = false }) {
   const branchId = { in: branchIds };
-  const cityScope = { OR: [{ city }, { city: null, branchId }] };
+  const cityScope = branchOnly ? { branchId } : { OR: [{ city }, { city: null, branchId }] };
   const invoiceScope = { ...cityScope, status: { in: invoiceStatuses } };
   const paymentScope = { ...bookedPayment, branchId };
   const [invoices, payments, priorInvoices, priorPayments, overdue] = await Promise.all([

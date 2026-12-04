@@ -1,3 +1,4 @@
+import { PhoneInput } from '../components/PhoneInput.jsx';
 import { CnicInput } from '../components/CnicInput.jsx';
 import { ConnectionPlanPrice } from '../components/ConnectionPlanPrice.jsx';
 import { useEffect, useRef, useState } from 'react';
@@ -40,6 +41,7 @@ export function ConnectionApplicationPage() {
   const heading = useRef(null);
   const receipt = useRef(null);
   const previousSubmission = useRef(null);
+  const sending = useRef(false);
   const packages = options.data?.packages ?? [];
   const areas = options.data?.areas ?? [];
   const plan = packages.find((item) => String(item.id) === (packageId ?? form.packageId));
@@ -47,6 +49,10 @@ export function ConnectionApplicationPage() {
   const center = area ? [area.coverageLatitude, area.coverageLongitude] : null;
   const pin = pinFromFields(form.latitude, form.longitude);
   const covered = Boolean(center && pin && isPinInCoverage(center, pin, area.coverageRadiusMeters));
+  const invalidPhone = form.phone !== '' && !/^03[0-9]{9}$/.test(form.phone);
+  const complete = form.fullName.trim().length >= 2 && /^[a-z0-9._+-]{1,64}@[^\s@]+\.[^\s@]+$/i.test(form.email)
+    && /^03[0-9]{9}$/.test(form.phone) && /^[0-9]{5}-[0-9]{7}-[0-9]$/.test(form.cnic)
+    && form.address.trim().length >= 8 && Boolean(plan && area && covered);
   const compareLink = area ? `/?area=${area.id}#packages` : '/#packages';
   const unavailable = options.isPending ? 'Loading internet plans and coverage…'
     : options.isError && !options.data ? 'We couldn’t load internet plans and coverage. Please try again.'
@@ -55,18 +61,7 @@ export function ConnectionApplicationPage() {
     : !areas.length ? 'No service areas are listed for new connections right now.' : '';
 
   const submission = useMutation({
-    mutationFn: async () => {
-      const data = {
-        fullName: form.fullName, email: form.email, phone: form.phone, cnic: form.cnic, address: form.address,
-        latitude: pin.latitude, longitude: pin.longitude, notes: form.notes,
-        packageId: plan.id, areaId: area.id,
-      };
-      const signature = JSON.stringify(data);
-      if (previousSubmission.current?.signature !== signature) {
-        previousSubmission.current = { signature, key: crypto.randomUUID() };
-      }
-      return (await api.post('/public/connections', { ...data, submissionKey: previousSubmission.current.key })).data;
-    },
+    mutationFn: async (data) => (await api.post('/public/connections', data)).data,
   });
   const submitted = submission.isSuccess;
   useEffect(() => { heading.current?.focus(); }, [packageId]);
@@ -76,10 +71,31 @@ export function ConnectionApplicationPage() {
   if (options.data && !area && !submitted) return <Navigate replace to={coverageLink}/>;
 
   function edit(field, value) {
+    if (submission.isError) submission.reset();
     setForm((old) => ({ ...old, [field]: value }));
   }
 
+  function submit(event) {
+    event.preventDefault();
+    if (sending.current || unavailable || !complete || !window.isSecureContext || !event.currentTarget.reportValidity()) return;
+    const data = {
+      fullName: form.fullName.trim(), email: form.email.toLowerCase(), phone: form.phone,
+      cnic: form.cnic, address: form.address.trim(), latitude: pin.latitude, longitude: pin.longitude,
+      notes: form.notes.trim(), packageId: plan.id, areaId: area.id,
+    };
+    const signature = JSON.stringify(data);
+    if (previousSubmission.current?.signature !== signature) {
+      previousSubmission.current = { signature, key: crypto.randomUUID() };
+    }
+    sending.current = true;
+    submission.mutate({ ...data, submissionKey: previousSubmission.current.key }, {
+      onSettled: () => { sending.current = false; },
+    });
+  }
+
   function setPin({ latitude, longitude }) {
+    if (sending.current) return;
+    if (submission.isError) submission.reset();
     setLocationStatus('');
     setForm((old) => ({ ...old, latitude, longitude }));
   }
@@ -131,10 +147,7 @@ export function ConnectionApplicationPage() {
           <span role="status">{copyStatus}</span>
           {submission.data.receiptSent ? <p>A copy was sent to your email.</p> : null}
           {submission.data.receiptSent === false ? <p>Your application was saved. Keep the reference above in case the confirmation email does not arrive.</p> : null}
-        </div> : <form className="connection-form" onSubmit={(event) => {
-          event.preventDefault();
-          if (!unavailable && covered && plan && !submission.isPending && window.isSecureContext) submission.mutate();
-        }}>
+        </div> : <form className="connection-form" onSubmit={submit}>
           {unavailable ? <div className="connection-notice connection-form-notice" role="status">
             <CircleAlert size={20} aria-hidden="true"/>
             <div>{unavailable}{options.isError && !options.data ? <button className="connection-text-button"
@@ -153,7 +166,11 @@ export function ConnectionApplicationPage() {
               </select>
             </label> : null}
             <label>Full name<input className="connection-control" autoComplete="name" required minLength={2} maxLength={120} value={form.fullName} onChange={(event) => edit('fullName', event.target.value)}/></label>
-            <label>Primary mobile number<input className="connection-control" type="tel" autoComplete="tel" pattern="(?:\+92|0)3(?:[\s\-]*[0-9]){9}" placeholder="+923001234567" title="Use a Pakistani mobile number beginning with +923 or 03" maxLength={24} required value={form.phone} onChange={(event) => edit('phone', event.target.value)}/></label>
+            <label>Primary mobile number<PhoneInput className="connection-control" mobile required value={form.phone}
+              aria-invalid={invalidPhone} aria-describedby={invalidPhone ? 'application-phone-error' : undefined}
+              onChange={(event) => edit('phone', event.target.value)}/>
+              {invalidPhone && <small id="application-phone-error" className="connection-error">Enter 11 digits starting with 03.</small>}
+            </label>
             <label className="connection-wide">Email<input className="connection-control" type="email" autoComplete="email" required maxLength={120} value={form.email} onChange={(event) => edit('email', event.target.value)}/></label>
             <label className="connection-wide">CNIC number<CnicInput className="connection-control" required value={form.cnic} onChange={(value) => edit('cnic', value)}/></label>
             <label className="connection-wide">Complete installation address<textarea className="connection-control" required autoComplete="street-address" minLength={8} maxLength={400} rows={3} value={form.address} onChange={(event) => edit('address', event.target.value)}/></label>
@@ -172,8 +189,8 @@ export function ConnectionApplicationPage() {
             <label className="connection-wide">Additional notes (optional)<textarea className="connection-control" maxLength={600} rows={2} value={form.notes} onChange={(event) => edit('notes', event.target.value)}/></label>
           </fieldset>
           {!window.isSecureContext ? <p className="connection-error" role="alert">Open this form over HTTPS to submit your details securely.</p> : null}
-          {submission.isError ? <p className="connection-error" role="alert">{submission.error.response?.data?.message || 'Could not submit your application. Try again.'}</p> : null}
-          <button className="connection-button connection-submit" disabled={Boolean(unavailable) || !covered || submission.isPending || !window.isSecureContext}>
+          {submission.isError ? <p className="connection-error" role="alert">{submission.error.response?.data?.errors?.[0]?.message || submission.error.response?.data?.message || 'Could not confirm submission. Try again with the same details.'}</p> : null}
+          <button type="submit" className="connection-button connection-submit" disabled={Boolean(unavailable) || !complete || submission.isPending || !window.isSecureContext}>
             {submission.isPending ? 'Submitting…' : 'Submit application'} <ArrowRight size={17} aria-hidden="true"/>
           </button>
         </form>}

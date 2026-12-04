@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Banknote, Building2, Download, Trophy, Users, X } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { useAuthStore } from '../stores/authStore.js';
 import { cityPerformance, reportMoney } from '../lib/cityPerformance.js';
 import { monthlyCityStatement } from '../lib/monthlyCityStatement.js';
 import { ErrorState, LoadingState } from '../components/LoadingState.jsx';
@@ -21,31 +22,31 @@ function Metric({ icon: Icon, label, value, detail }) {
   </article>;
 }
 
-function BranchSalesChart({ rows }) {
+function SalesColumns({ title, subtitle, rows }) {
   const peak = Math.max(0, ...rows.map((row) => row.paisa));
   const magnitude = 10 ** Math.floor(Math.log10(Math.max(peak / 4, 100)));
   const step = Math.ceil(peak / 4 / magnitude || 1) * magnitude;
   const ceiling = step * 4;
   const axis = new Intl.NumberFormat('en-PK', { notation: 'compact', maximumFractionDigits: 1 });
   return <section className="company-panel">
-    <h2>Sales by branch</h2>
-    <p>All-time confirmed collections, excluding applied credit</p>
+    <h2>{title}</h2>
+    <p>{subtitle}</p>
     {rows.length > 0 && <div className="company-column-chart">
       <div className="company-column-axis" aria-hidden="true">
         {[4, 3, 2, 1, 0].map((tick) => <span key={tick}>{axis.format(step * tick / 100)}</span>)}
       </div>
       <div className="company-column-scroll">
-        <ul className="company-columns" aria-label="Branch sales in PKR">
-          {rows.map(({ id, name, paisa }) => <li key={id} style={{
-            '--branch-color': id === 'unassigned' ? '#737989' : `hsl(${(137.508 * (id - 1) + 165) % 360} 60% 41%)`,
+        <ul className="company-columns" aria-label={`${title} in PKR`}>
+          {rows.map(({ id, label, paisa, color, current }) => <li key={id} style={{
+            '--branch-color': color,
           }}>
             <div className="company-column-cell">
               <button className="company-column" type="button" style={{ '--bar-height': `${paisa / ceiling * 100}%` }}
-                aria-label={`${name}, ${money(paisa)}`} onClick={(event) => event.currentTarget.focus()}>
+                aria-label={`${label}${current ? ', month to date' : ''}, ${money(paisa)}`} onClick={(event) => event.currentTarget.focus()}>
                 <span className="company-column-tooltip" aria-hidden="true">{money(paisa)}</span>
               </button>
             </div>
-            <span className="company-column-label">{name}</span>
+            <span className="company-column-label">{label}{current && <small>Month to date</small>}</span>
           </li>)}
         </ul>
       </div>
@@ -68,9 +69,11 @@ function SalesChart({ title, subtitle, rows }) {
   </section>;
 }
 
-function CityPerformanceReport({ data, refresh }) {
+function CityPerformanceReport({ data, refresh, endpoint, accountId }) {
   const showButton = useRef(null);
-  const [city, setCity] = useState('');
+  const [selectedCity, setCity] = useState('');
+  const { branch } = data;
+  const city = branch?.city ?? selectedCity;
   const latestMonth = data.sales.months.at(-1)?.period ?? '';
   const [month, setMonth] = useState(latestMonth);
   const [visible, setVisible] = useState(false);
@@ -80,9 +83,11 @@ function CityPerformanceReport({ data, refresh }) {
   const cities = [...new Set([...data.branches, ...data.customers.groups].map((row) => row.city).filter(Boolean))].sort();
   const report = visible ? cityPerformance(city, data) : null;
   const detail = useQuery({
-    queryKey: ['company-monthly-report', city, month],
+    queryKey: ['performance-monthly-report', accountId, endpoint, branch?.id, city, month],
     enabled: visible && Boolean(city && month),
-    queryFn: async ({ signal }) => (await api.get('/dashboard/company/monthly-report', { signal, params: { city, month } })).data,
+    queryFn: async ({ signal }) => (await api.get(`${endpoint}/monthly-report`, {
+      signal, params: branch ? { month } : { city, month },
+    })).data,
     refetchInterval: 10_000,
   });
   const statement = detail.data ? monthlyCityStatement(detail.data) : null;
@@ -112,7 +117,8 @@ function CityPerformanceReport({ data, refresh }) {
           return new Uint8Array(await response.arrayBuffer());
         }),
       ]);
-      cityPerformancePdf(report, logo, statement).save(`wancom-${city.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${month}.pdf`);
+      const name = (branch?.name ?? city).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      cityPerformancePdf(report, logo, statement).save(`wancom-${name}-${month}.pdf`);
     } catch {
       setError('Could not download the report. Please try again.');
     } finally {
@@ -121,16 +127,16 @@ function CityPerformanceReport({ data, refresh }) {
   }
 
   return <section className="company-panel company-report">
-    <h2>City performance report</h2>
+    <h2>{branch ? 'Branch performance report' : 'City performance report'}</h2>
     <form className="company-report-controls" onSubmit={showReport}>
-      <label>City<select value={city} required disabled={loading} onChange={(event) => {
+      {branch ? <p><strong>{branch.name}</strong> · {city}</p> : <label>City<select value={city} required disabled={loading} onChange={(event) => {
         setCity(event.target.value);
         setVisible(false);
         setError('');
       }}>
         <option value="">Select a city</option>
         {cities.map((name) => <option key={name}>{name}</option>)}
-      </select></label>
+      </select></label>}
       <label>Report month<input type="month" min="2000-01" max={latestMonth} value={month} required disabled={loading} onChange={(event) => {
         setMonth(event.target.value);
         setVisible(false);
@@ -143,7 +149,7 @@ function CityPerformanceReport({ data, refresh }) {
       <header className="company-report-heading">
         <div className="company-report-brand">
           <img src={reportLogo} alt="WANCOM" width="422" height="147"/>
-          <div><h3>{report.city} performance report</h3><p>As of {report.asOf}</p></div>
+          <div><h3>{report.branchName ?? report.city} performance report</h3><p>As of {report.asOf}</p></div>
         </div>
         <button type="button" className="company-close-report" onClick={() => {
           setVisible(false);
@@ -196,7 +202,7 @@ function MonthlyStatement({ statement }) {
   return <div className="company-month-detail">
     <section className="company-panel">
       <h3>{statement.title}</h3>
-      <p>Billed vs collected</p>
+      <p>Subscriber billing vs collections</p>
       <ol className="company-bars">
         {statement.comparison.map((row) => <li key={row.label}>
           <strong>{row.label}</strong>
@@ -259,14 +265,16 @@ function CitySubscribersChart({ branches, groups }) {
 }
 
 export function CompanyDashboardPage() {
+  const staff = useAuthStore((state) => state.staff);
+  const endpoint = staff.role === 'manager' ? '/dashboard/branch' : '/dashboard/company';
   const query = useQuery({
-    queryKey: ['company-dashboard'],
-    queryFn: async ({ signal }) => (await api.get('/dashboard/company', { signal })).data,
+    queryKey: ['performance-dashboard', endpoint, staff.id, staff.allowedBranchIds],
+    queryFn: async ({ signal }) => (await api.get(endpoint, { signal })).data,
     refetchInterval: 10_000,
   });
-  if (query.isLoading) return <LoadingState label="Loading company dashboard"/>;
+  if (query.isLoading) return <LoadingState label="Loading dashboard"/>;
   if (query.error) return <ErrorState error={query.error}/>;
-  const { branches, customers, sales } = query.data;
+  const { branch: assignedBranch, branches, customers, sales, wholesale } = query.data;
   const branchById = new Map(branches.map((branch) => [branch.id, {
     ...branch, customers: 0, active: 0, suspended: 0, expired: 0, paisa: 0,
   }]));
@@ -279,14 +287,18 @@ export function CompanyDashboardPage() {
   for (const row of sales.allTime) (branchById.get(row.branchId) ?? unassigned).paisa += row.paisa;
   const ranked = [...branchById.values()].sort((a, b) => b.paisa - a.paisa || a.name.localeCompare(b.name));
   const rows = unassigned.customers || unassigned.paisa ? [...ranked, unassigned] : ranked;
+  const wholesaleByMonth = new Map((wholesale?.months ?? []).map(({ period, paisa }) => [period, paisa]));
   const trend = sales.months.map(({ period, rows: monthly }) => ({
-    id: period, label: month.format(new Date(`${period}-01T00:00:00Z`)), paisa: total(monthly, 'paisa'),
+    id: period, label: month.format(new Date(`${period}-01T00:00:00Z`)),
+    paisa: total(monthly, 'paisa') + (wholesaleByMonth.get(period) ?? 0),
   }));
+  const subscriberSales = total(rows, 'paisa');
+  const dealerSales = wholesale?.totalPaisa ?? 0;
   const highest = ranked[0]?.paisa > 0 ? ranked[0] : null;
 
   return <div className="company-dashboard">
     <header className="company-heading">
-      <div><h1>Dashboard</h1><p>Company-wide subscriber, sales and operations figures</p>
+      <div><h1>Dashboard</h1><p>{assignedBranch ? `${assignedBranch.name} · ${assignedBranch.city}` : 'Company-wide subscriber, sales and operations figures'}</p>
         {sales.includesTestPayments && <p>Sales figures include confirmed test payments.</p>}
       </div>
       <span>Updated {new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' }).format(new Date(sales.asOf))} PKT</span>
@@ -294,18 +306,33 @@ export function CompanyDashboardPage() {
 
     <div className="company-metrics">
       <Metric icon={Users} label="Total subscribers" value={count.format(total(rows, 'customers'))} detail={`${count.format(total(rows, 'active'))} active`}/>
-      <Metric icon={Building2} label="Branches" value={count.format(branches.length)} detail={`${count.format(branches.filter((branch) => branch.isActive).length)} active`}/>
-      <Metric icon={Banknote} label="Total sales collected" value={money(total(rows, 'paisa'))} detail={`${money(trend.at(-1)?.paisa ?? 0)} this month`}/>
-      <Metric icon={Trophy} label="Highest sales branch" value={highest?.name ?? 'No sales yet'} detail={highest ? money(highest.paisa) : 'All-time confirmed collections'}/>
+      {assignedBranch
+        ? <Metric icon={Building2} label="Assigned branch" value={assignedBranch.name} detail={assignedBranch.city}/>
+        : <Metric icon={Building2} label="Branches" value={count.format(branches.length)} detail={`${count.format(branches.filter((branch) => branch.isActive).length)} active`}/>}
+      <Metric icon={Banknote} label="Total sales collected" value={money(subscriberSales + dealerSales)} detail={`${money(trend.at(-1)?.paisa ?? 0)} this month`}/>
+      {assignedBranch
+        ? <Metric icon={Banknote} label="Outstanding balance" value={money(total(sales.invoices, 'balancePaisa'))} detail="Current invoice balances"/>
+        : <Metric icon={Trophy} label="Highest sales branch" value={highest?.name ?? 'No sales yet'} detail={highest ? money(highest.paisa) : 'All-time confirmed collections'}/>}
     </div>
 
-    <div className="company-charts">
-      <BranchSalesChart rows={rows}/>
-      <SalesChart title="Monthly sales trend" subtitle="Confirmed collections over the last six months" rows={trend}/>
+    <div className={assignedBranch ? 'company-charts company-charts-single' : 'company-charts'}>
+      {!assignedBranch && <SalesColumns title="Sales by branch" subtitle="All-time confirmed collections, excluding applied credit"
+        rows={rows.map(({ id, name, paisa }) => ({
+          id, label: name, paisa, color: id === 'unassigned' ? '#737989' : `hsl(${(137.508 * (id - 1) + 165) % 360} 60% 41%)`,
+        }))}/>}
+      <SalesColumns title="Monthly sales trend" subtitle={wholesale ? 'Subscriber and verified dealer collections over the last six months' : 'Confirmed collections over the last six months'}
+        rows={trend.map((row, index) => {
+          const current = index === trend.length - 1;
+          return { ...row, current, color: current ? '#21836e' : '#5478b6' };
+        })}/>
     </div>
 
-    <CitySubscribersChart branches={branches} groups={customers.groups}/>
-    <CityPerformanceReport data={query.data} refresh={query.refetch}/>
+    {wholesale && <SalesChart title="Dealer bandwidth collections"
+      subtitle={`${money(dealerSales)} verified dealer collections · ${money(subscriberSales)} confirmed subscriber collections`}
+      rows={wholesale.dealers.map(({ dealerId, name, city, paisa }) => ({ id: dealerId, label: city ? `${name} · ${city}` : name, paisa }))}/>}
+    {!assignedBranch && <CitySubscribersChart branches={branches} groups={customers.groups}/>}
+    <CityPerformanceReport key={`${staff.id}:${assignedBranch?.id ?? 'company'}`} data={query.data} refresh={query.refetch}
+      endpoint={endpoint} accountId={staff.id}/>
 
     <section className="company-panel">
       <h2>Branch performance</h2>

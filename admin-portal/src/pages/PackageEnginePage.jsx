@@ -66,10 +66,10 @@ export function PackageEnginePage() {
     </section>
     <div className="detail-grid">
       <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Additional services</span><h2>Add-ons</h2></div>{canConfigure && <button className="ghost" onClick={() => setDialog('addon')}><Plus size={15}/>Add</button>}</div>
-        <div className="location-list catalog-list">{addons.data.map((addon) => <article key={addon.code}><div className="catalog-copy"><strong>{addon.name}</strong><small>{addon.description || addon.code}</small></div><strong className="catalog-price">Rs {addon.pricePkr}</strong><StatusBadge value={addon.isActive ? 'active' : 'disabled'}/>{canConfigure && <button className="ghost catalog-edit" onClick={() => setDialog({ type: 'addon', item: addon })}><Pencil size={14}/>Edit</button>}</article>)}</div>
+        <div className="location-list catalog-list">{addons.data.map((addon) => <article key={addon.code}><div className="catalog-copy"><strong>{addon.name}</strong><small>{addon.description || addon.code}</small></div><strong className="catalog-price">Rs {addon.pricePkr}</strong><StatusBadge value={addon.isActive ? 'active' : 'disabled'}/>{canConfigure && <CatalogActions type="addon" item={addon} onSelect={setDialog}/>}</article>)}</div>
       </section>
       <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Package offers</span><h2>Discounts</h2></div>{canConfigure && <button className="ghost" onClick={() => setDialog('discount')}><Plus size={15}/>Add</button>}</div>
-        <div className="location-list catalog-list">{discounts.data.map((discount) => <article key={discount.id}><div className="catalog-copy"><strong>{discount.name}</strong><small>{discount.package.name}</small></div><strong className="catalog-price">{discount.type === 'percentage' ? `${discount.value}%` : `Rs ${discount.value}`}</strong><StatusBadge value={discount.isActive ? 'active' : 'disabled'}/>{canConfigure && <button className="ghost catalog-edit" onClick={() => setDialog({ type: 'discount', item: discount })}><Pencil size={14}/>Edit</button>}</article>)}</div>
+        <div className="location-list catalog-list">{discounts.data.map((discount) => <article key={discount.id}><div className="catalog-copy"><strong>{discount.name}</strong><small>{discount.package.name}</small></div><strong className="catalog-price">{discount.type === 'percentage' ? `${discount.value}%` : `Rs ${discount.value}`}</strong><StatusBadge value={discount.isActive ? 'active' : 'disabled'}/>{canConfigure && <CatalogActions type="discount" item={discount} onSelect={setDialog}/>}</article>)}</div>
       </section>
     </div>
     {(dialog === 'package' || dialog?.type === 'package') && <PackageForm item={dialog?.item} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh(); }}/>}
@@ -83,7 +83,16 @@ export function PackageEnginePage() {
     }}/>}
     {(dialog === 'addon' || dialog?.type === 'addon') && <AddonForm item={dialog?.item} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh(); }}/>}
     {(dialog === 'discount' || dialog?.type === 'discount') && <DiscountForm item={dialog?.item} packages={packages.data} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh(); }}/>}
+    {dialog?.type === 'delete-catalog-item' && <DeleteCatalogItem dialog={dialog} onClose={() => setDialog(null)}
+      onDeleted={() => { setDialog(null); refresh(); }}/>}
   </>;
+}
+
+function CatalogActions({ type, item, onSelect }) {
+  return <div className="catalog-actions">
+    <button className="ghost catalog-edit" aria-label={`Edit ${item.name}`} onClick={() => onSelect({ type, item })}><Pencil size={14}/>Edit</button>
+    <button className="ghost catalog-edit" aria-label={`Delete ${item.name}`} onClick={() => onSelect({ type: 'delete-catalog-item', kind: type, item })}><Trash2 size={14}/>Delete</button>
+  </div>;
 }
 
 function ModalShell({ title, children, onClose, onSubmit, error, submitLabel = 'Save', busy = false }) {
@@ -94,6 +103,34 @@ function ModalShell({ title, children, onClose, onSubmit, error, submitLabel = '
     {children}{error && <div className="form-error" role="alert">{error}</div>}
     <button className="primary wide" disabled={busy}>{submitLabel}</button>
   </form></div>;
+}
+
+function DeleteCatalogItem({ dialog, onClose, onDeleted }) {
+  const { item, kind } = dialog;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const label = kind === 'addon' ? 'add-on' : 'discount';
+  const path = kind === 'addon' ? `addons/${encodeURIComponent(item.code)}` : `discounts/${item.id}`;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.delete(`/package-engine/${path}`);
+      onDeleted();
+    } catch (error) {
+      setError(error.response?.data?.message || `Could not delete the ${label}. Try again.`);
+      setBusy(false);
+    }
+  }
+
+  return <ModalShell title={`Delete ${label}`} onClose={onClose} onSubmit={submit}
+    error={error} busy={busy} submitLabel={busy ? 'Deleting…' : `Delete ${label}`}>
+    <p>Delete <strong>{item.name}</strong> from the catalogue?</p>
+    <p>Items linked to customers or service requests are protected.</p>
+  </ModalShell>;
 }
 
 function RetirePackageForm({ item, onClose, onRetired }) {

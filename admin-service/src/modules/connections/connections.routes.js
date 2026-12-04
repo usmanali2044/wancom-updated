@@ -7,6 +7,7 @@ import { allowRoles, scopedBranchIds, scopedCities } from '../../middleware/auth
 import { customerService } from '../../integrations/customer-service.client.js';
 import { billingHeaders, billingService } from '../../integrations/billing-service.client.js';
 import { isWithinCoverage } from './coverage.js';
+import { mobileNumber } from '../../lib/phone.js';
 
 export const publicConnectionRouter = Router();
 export const connectionRouter = Router();
@@ -16,9 +17,7 @@ const application = z.object({
   submissionKey: z.uuid(),
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().pipe(z.email().max(120)).transform((value) => value.toLowerCase()),
-  phone: z.string().trim().max(24).transform((value) => value.replace(/[\s-]/g, ''))
-    .pipe(z.string().regex(/^(?:\+92|0)3\d{9}$/, 'Use a Pakistani mobile number, e.g. +923001234567'))
-    .transform((value) => value.startsWith('0') ? `+92${value.slice(1)}` : value),
+  phone: mobileNumber,
   cnic: z.string().trim().regex(/^(?:\d{13}|\d{5}-\d{7}-\d)$/, 'Enter a 13-digit CNIC').transform((value) => value.replaceAll('-', ''))
     .transform((digits) => `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`),
   address: z.string().trim().min(8).max(400),

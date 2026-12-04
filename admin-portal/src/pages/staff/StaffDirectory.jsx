@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { PhoneInput } from '../../components/PhoneInput.jsx';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, UserPlus } from 'lucide-react';
 import { api } from '../../lib/api.js';
@@ -17,7 +18,6 @@ export function StaffDirectory({ mode }) {
   const me = useAuthStore((state) => state.staff);
   const staff = useQuery({ queryKey: ['staff'], queryFn: async () => (await api.get('/staff')).data });
   const locations = useQuery({ queryKey: ['locations'], queryFn: async () => (await api.get('/locations')).data });
-  const dealers = useQuery({ queryKey: ['dealers'], queryFn: async () => (await api.get('/dealers')).data, enabled: showCreate && mode !== 'managers' && me.role === 'super_admin' });
   const rows = (staff.data || []).filter((row) => mode !== 'managers' || row.role === 'manager');
 
   async function toggleDisabled(row) {
@@ -52,7 +52,7 @@ export function StaffDirectory({ mode }) {
           </div></td>
         </tr>)}
       </tbody></table></div>}
-    {showCreate && <StaffForm managerOnly={mode === 'managers'} actorRole={me.role} locations={locations.data || []} dealers={dealers.data || []} onClose={() => setShowCreate(false)} onSaved={() => { setShowCreate(false); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
+    {showCreate && <StaffForm managerOnly={mode === 'managers'} actorRole={me.role} locations={locations.data || []} onClose={() => setShowCreate(false)} onSaved={() => { setShowCreate(false); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
     {managerTarget && <ManagerAssignment staff={managerTarget} locations={locations.data || []} onClose={() => setManagerTarget(null)}
       onSaved={() => { setManagerTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
     {deleteTarget && <DeleteStaffDialog staff={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
@@ -82,31 +82,62 @@ function DeleteStaffDialog({ staff, onClose, onDeleted }) {
   </form></div>;
 }
 
-function StaffForm({ managerOnly, actorRole, locations, dealers, onClose, onSaved }) {
+function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
   const [form, setForm] = useState({ username: '', name: '', email: '', phone: '', employeeCode: '', password: '', role: managerOnly || actorRole === 'admin' ? 'manager' : 'admin', dealerId: null, allowedBranchIds: [], locationIds: [] });
   const [error, setError] = useState('');
-  const superRoles = ['admin','manager','finance','noc','support','technician','dealer_owner','dealer_admin','billing_staff','support_staff','field_agent'];
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
+  const invalidPhone = Boolean(form.phone && !/^[0-9]{11}$/.test(form.phone));
+  const superRoles = ['admin','manager','finance','noc','support','technician'];
   const adminRoles = ['manager','finance','noc','support','technician'];
   const roles = actorRole === 'super_admin' ? superRoles : adminRoles;
-  const dealerRole = ['dealer_owner','dealer_admin','billing_staff','support_staff','field_agent'].includes(form.role);
   function toggle(id) { setForm({ ...form, locationIds: form.locationIds.includes(id) ? form.locationIds.filter((value) => value !== id) : [...form.locationIds, id] }); }
-  async function submit(event) { event.preventDefault(); try { await api.post('/staff', { ...form, username: form.username.trim() || undefined }); onSaved(); } catch (failure) { setError(failure.response?.data?.message || failure.message); } }
+  async function submit(event) {
+    event.preventDefault();
+    if (pending.current || invalidPhone || !event.currentTarget.reportValidity()) return;
+    const name = form.name.trim();
+    const username = form.username.trim();
+    if (name.length < 2 || (username && username.length < 3)) {
+      setError('Enter at least 2 characters for the name and 3 for the username if provided.');
+      return;
+    }
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await api.post('/staff', { ...form, name, username: username || undefined });
+      onSaved();
+    } catch (failure) {
+      const response = failure.response?.data;
+      setError(response?.errors?.[0]?.path?.[0] === 'phone'
+        ? 'Phone number must contain exactly 11 digits.'
+        : response?.message || failure.message);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }
   return <div className="modal-backdrop"><form className="modal" onSubmit={submit}>
-    <div className="panel-heading"><div><span className="eyebrow">Access control</span><h2>New staff user</h2></div><button type="button" className="ghost" onClick={onClose}>Close</button></div>
+    <div className="panel-heading"><div><span className="eyebrow">Access control</span><h2>New staff user</h2></div><button type="button" className="ghost" onClick={onClose} disabled={saving}>Close</button></div>
     <div className="form-grid">
-      <label>Name<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })}/></label>
-      <label>Username<input value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })}/></label>
-      <label>Email<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/></label>
-      <label>Phone<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/></label>
-      <label>Employee code<input value={form.employeeCode} onChange={(event) => setForm({ ...form, employeeCode: event.target.value })}/></label>
+      <label>Name<input required minLength={2} maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })}/></label>
+      <label>Username<input minLength={3} maxLength={100} value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })}/></label>
+      <label>Email<input required type="email" maxLength={160} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/></label>
+      <label>Phone<PhoneInput value={form.phone} aria-invalid={invalidPhone} aria-describedby={invalidPhone ? 'staff-phone-error' : undefined} onChange={(event) => {
+        setError('');
+        setForm({ ...form, phone: event.target.value });
+      }}/>{invalidPhone && <small className="form-error" id="staff-phone-error">Enter exactly 11 digits.</small>}</label>
+      <label>Employee code<input maxLength={50} value={form.employeeCode} onChange={(event) => {
+        setError('');
+        setForm({ ...form, employeeCode: event.target.value });
+      }}/></label>
       <label>Temporary password<input required minLength="8" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/></label>
       {!managerOnly && <label>Role<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, dealerId: null, allowedBranchIds: [], locationIds: [] })}>{roles.map((role) => <option key={role} value={role}>{role.replaceAll('_',' ')}</option>)}</select></label>}
-      {dealerRole && <label>Assigned dealer<select required value={form.dealerId || ''} onChange={(event) => setForm({ ...form, dealerId: Number(event.target.value) || null, allowedBranchIds: [] })}><option value="">Select dealer</option>{dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.businessName} ({dealer.code})</option>)}</select></label>}
       {form.role === 'manager' && <ManagerLocationSelect locations={locations} locationId={form.locationIds[0]}
         onChange={(location) => setForm({ ...form, locationIds: location ? [location.id] : [], allowedBranchIds: location ? [location.branch.id] : [] })}/>}
     </div>
     {['support','technician'].includes(form.role) && <fieldset><legend>Assigned locations</legend><div className="check-grid">{locations.map((location) => <label key={location.id}><input type="checkbox" checked={form.locationIds.includes(location.id)} onChange={() => toggle(location.id)}/>{location.name} <small>({location.city || location.name})</small></label>)}</div></fieldset>}
-    {error && <div className="form-error">{error}</div>}<button className="primary wide">Create staff account</button>
+    {error && <div className="form-error" role="alert">{error}</div>}<button className="primary wide" disabled={saving || invalidPhone}>{saving ? 'Creating staff account…' : 'Create staff account'}</button>
   </form></div>;
 }
 

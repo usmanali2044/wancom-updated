@@ -1,12 +1,16 @@
 import { decryptDealerCnic, encryptDealerCnic } from '../../lib/dealer-cnic.js';
 import { Router } from 'express';
+import bcrypt from 'bcrypt';
 import { z } from 'zod';
+import { optionalPhoneNumber, phoneNumber } from '../../lib/phone.js';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
 import { allowRoles, requirePermission, scopedDealerIds } from '../../middleware/auth.js';
+import { bandwidthRouter, bandwidthSummaries, dealerAccessSchema, reviewBandwidthPayment } from './bandwidth.routes.js';
 
 export const dealerRouter = Router();
+dealerRouter.use(bandwidthRouter);
 const cities = ['Islamabad', 'Karachi', 'Rawalpindi'];
 const dealerRoles = ['dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'];
 const dealerInclude = { parent: { select: { id: true, code: true, businessName: true } }, branches: true, areas: true, paymentPolicy: true, _count: { select: { staff: true, subDealers: true, ispPayments: true } } };
@@ -14,8 +18,8 @@ const dealerRecord = (row) => ({ ...row, cnic: decryptDealerCnic(row.cnic) });
 const dealerCnic = z.string().trim().regex(/^(?:\d{13}|\d{5}-\d{7}-\d)$/, 'Enter a 13-digit CNIC')
   .transform((value) => value.replace(/^(\d{5})-?(\d{7})-?(\d)$/, '$1-$2-$3'));
 const schema = z.object({
-  code: z.string().min(3).max(30), businessName: z.string().min(2).max(200), ownerName: z.string().min(2).max(200), phone: z.string().min(7).max(20),
-  whatsapp: z.string().max(20).optional().nullable(), email: z.string().email().optional().nullable(), cnic: dealerCnic.optional().nullable(), address: z.string().optional().nullable(), city: z.enum(cities),
+  code: z.string().min(3).max(30), businessName: z.string().min(2).max(200), ownerName: z.string().min(2).max(200), phone: phoneNumber,
+  whatsapp: optionalPhoneNumber, email: z.string().email().optional().nullable(), cnic: dealerCnic.optional().nullable(), address: z.string().optional().nullable(), city: z.enum(cities),
   parentDealerId: z.number().int().positive().optional().nullable(), commissionType: z.enum(['percentage', 'flat']).default('percentage'), commissionValue: z.coerce.number().min(0),
   creditLimit: z.coerce.number().min(0).default(0), dueDateDay: z.coerce.number().int().min(1).max(28).default(10), status: z.enum(['active', 'warning', 'hold', 'suspended', 'disabled']).default('active'),
 });
@@ -28,7 +32,8 @@ function dealerWhere(user) {
 
 dealerRouter.get('/', requirePermission('dealers', 'read'), asyncHandler(async (req, res) => {
   const rows = await prisma.dealer.findMany({ where: dealerWhere(req.user), include: dealerInclude, orderBy: { createdAt: 'desc' } });
-  res.json(rows.map(dealerRecord));
+  const billing = await bandwidthSummaries(prisma, rows.map(({ id }) => id));
+  res.json(rows.map((row) => ({ ...dealerRecord(row), bandwidth: billing.get(row.id) })));
 }));
 
 dealerRouter.get('/:id', requirePermission('dealers', 'read'), asyncHandler(async (req, res) => {
@@ -40,9 +45,17 @@ dealerRouter.get('/:id', requirePermission('dealers', 'read'), asyncHandler(asyn
 }));
 
 dealerRouter.post('/', requirePermission('dealers', 'manage'), asyncHandler(async (req, res) => {
-  const body = schema.parse(req.body);
-  const row = await prisma.dealer.create({ data: { ...body, cnic: encryptDealerCnic(body.cnic), code: body.code.toUpperCase(), isSubDealer: Boolean(body.parentDealerId), paymentPolicy: { create: { monthlyDueAmount: 0, dueDateDay: body.dueDateDay, creditLimit: body.creditLimit } } }, include: dealerInclude });
-  await audit(req, 'dealer.created', 'dealer', row.id, { code: row.code, city: row.city });
+  const { access, ...body } = schema.extend({ access: dealerAccessSchema.optional() }).parse(req.body);
+  const login = access ? { email: access.email, username: access.username, name: body.ownerName,
+    passwordHash: await bcrypt.hash(access.password, 12), role: 'dealer_owner', createdBy: req.user.id } : null;
+  const row = await prisma.$transaction(async (tx) => {
+    const dealer = await tx.dealer.create({ data: { ...body, cnic: encryptDealerCnic(body.cnic), code: body.code.toUpperCase(),
+      isSubDealer: Boolean(body.parentDealerId), ...(login ? { staff: { create: login } } : {}),
+      paymentPolicy: { create: { monthlyDueAmount: 0, dueDateDay: body.dueDateDay, creditLimit: body.creditLimit } },
+    }, include: dealerInclude });
+    await audit(req, 'dealer.created', 'dealer', dealer.id, { code: dealer.code, city: dealer.city }, tx);
+    return dealer;
+  });
   res.status(201).json(dealerRecord(row));
 }));
 
@@ -54,7 +67,7 @@ dealerRouter.patch('/:id', requirePermission('dealers', 'manage'), asyncHandler(
 }));
 
 dealerRouter.post('/:id/branches', requirePermission('dealers', 'manage'), asyncHandler(async (req, res) => {
-  const body = z.object({ code: z.string().min(2).max(20), name: z.string().min(2).max(100), city: z.enum(cities), address: z.string().optional(), phone: z.string().max(20).optional() }).parse(req.body);
+  const body = z.object({ code: z.string().min(2).max(20), name: z.string().min(2).max(100), city: z.enum(cities), address: z.string().optional(), phone: optionalPhoneNumber }).parse(req.body);
   const row = await prisma.branch.create({ data: { ...body, code: body.code.toUpperCase(), dealerId: Number(req.params.id) } });
   await audit(req, 'dealer.branch_created', 'branch', row.id, { dealerId: Number(req.params.id) });
   res.status(201).json(row);
@@ -97,7 +110,7 @@ dealerRouter.get('/:id/isp-payments', requirePermission('dealers', 'read'), asyn
 
 dealerRouter.post('/:id/isp-payments', requirePermission('dealers', 'read'), asyncHandler(async (req, res) => {
   const dealerId = Number(req.params.id);
-  if (dealerRoles.includes(req.user.role) && req.user.dealerId !== dealerId) return res.status(403).json({ message: 'Dealer outside your scope' });
+  if (dealerRoles.includes(req.user.role)) return res.status(403).json({ message: 'Submit payment against a bandwidth bill in the Dealer Portal' });
   const body = z.object({ amount: z.coerce.number().positive(), paymentMethod: z.enum(['bank_transfer', 'cash', 'cheque']), bankName: z.string().max(100).optional(), transactionRef: z.string().max(200).optional(), paymentDate: z.string(), forMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(), notes: z.string().optional() }).parse(req.body);
   const row = await prisma.dealerIspPayment.create({ data: { dealerId, paymentRef: `DIP-${Date.now()}-${dealerId}`, amount: body.amount, paymentMethod: body.paymentMethod, bankName: body.bankName, transactionRef: body.transactionRef, paymentDate: new Date(body.paymentDate), forMonth: body.forMonth, notes: body.notes } });
   await audit(req, 'dealer.payment_submitted', 'dealer_isp_payment', row.id, { dealerId, amount: body.amount });
@@ -108,6 +121,10 @@ dealerRouter.patch('/isp-payments/:paymentId/verify', requirePermission('dealers
   const body = z.object({ status: z.enum(['verified', 'rejected']), rejectionReason: z.string().optional() }).parse(req.body);
   const payment = await prisma.dealerIspPayment.findUnique({ where: { id: Number(req.params.paymentId) } });
   if (!payment) return res.status(404).json({ message: 'Dealer payment not found' });
+  if (!await prisma.dealer.findFirst({ where: { AND: [{ id: payment.dealerId }, dealerWhere(req.user)] }, select: { id: true } })) {
+    return res.status(403).json({ message: 'Dealer outside your scope' });
+  }
+  if (payment.bandwidthBillId) return res.json(await reviewBandwidthPayment(req, payment, body));
   if (payment.verificationStatus !== 'pending') return res.status(400).json({ message: 'This dealer payment has already been processed' });
   const row = await prisma.$transaction(async (tx) => {
     const updated = await tx.dealerIspPayment.update({ where: { id: payment.id }, data: { verificationStatus: body.status, rejectionReason: body.status === 'rejected' ? body.rejectionReason : null, verifiedBy: req.user.id, verifiedAt: new Date() } });

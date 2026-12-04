@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { InternalAdminService } from './internal-admin.service';
 import { InternalServiceGuard } from './internal-service.guard';
 
@@ -11,7 +11,13 @@ export class InternalAdminController {
     return this.service.companyDashboard();
   }
 
-  @Post('company-dashboard/monthly') monthlyGrowth(@Body() body: { city: string; branchIds: number[]; start: string; end: string }) {
+  @Get('company-dashboard/branch/:branchId') branchDashboard(@Param('branchId', ParseIntPipe) branchId: number) {
+    return this.service.companyDashboard(branchId);
+  }
+
+  @Post('company-dashboard/monthly') monthlyGrowth(@Body() body: {
+    city: string; branchIds: number[]; start: string; end: string; branchOnly?: boolean;
+  }) {
     return this.service.monthlyGrowth(body);
   }
 
@@ -60,10 +66,12 @@ export class InternalAdminController {
   @Get('addon-types') addonTypes(@Query('includeInactive') includeInactive?: string) { return this.service.addonTypes(includeInactive === 'true'); }
   @Post('addon-types') createAddon(@Body() body: any) { return this.service.createAddon(body); }
   @Patch('addon-types/:code') updateAddon(@Param('code') code: string, @Body() body: any) { return this.service.updateAddon(code, body); }
+  @Delete('addon-types/:code') deleteAddon(@Param('code') code: string) { return this.service.deleteAddon(code); }
 
   @Get('discounts') discounts() { return this.service.discounts(); }
   @Post('discounts') createDiscount(@Body() body: any) { return this.service.createDiscount(body); }
   @Patch('discounts/:id') updateDiscount(@Param('id') id: string, @Body() body: any) { return this.service.updateDiscount(Number(id), body); }
+  @Delete('discounts/:id') deleteDiscount(@Param('id') id: string) { return this.service.deleteDiscount(Number(id)); }
 
   @Get('service-requests') serviceRequests(@Query() query: Record<string, string>) {
     return this.service.serviceRequests({ ...query, cities: this.parseCities(query.cities || query.city), dealerIds: this.parseIds(query.dealerIds), branchIds: this.parseIds(query.branchIds) });

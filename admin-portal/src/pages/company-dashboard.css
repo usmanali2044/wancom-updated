@@ -10,6 +10,7 @@
 .company-metric > span { color: var(--muted); font-size: .83rem; }
 .company-metric strong { font-size: clamp(1.15rem, 2vw, 1.85rem); overflow-wrap: anywhere; }
 .company-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.company-charts-single { grid-template-columns: minmax(0, 1fr); }
 .company-panel h2 { margin: 0; font-size: 1.13rem; }
 .company-bars { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
 .company-bars li div { display: flex; justify-content: space-between; gap: 8px; font-size: .87rem; }
@@ -26,6 +27,7 @@
 .company-column-tooltip { position: absolute; z-index: 1; left: 50%; bottom: calc(var(--bar-height) + 6px); transform: translateX(-50%); visibility: hidden; padding: 4px 6px; border-radius: 4px; background: #172b39; color: #fff; font-size: .72rem; font-weight: 600; white-space: nowrap; }
 .company-column:hover .company-column-tooltip, .company-column:focus .company-column-tooltip { visibility: visible; }
 .company-column-label { display: block; padding: 7px 3px 0; text-align: center; font-size: .76rem; overflow-wrap: anywhere; }
+.company-column-label small { display: block; margin-top: 2px; color: var(--muted); }
 .company-charts > :nth-child(2) .company-track > span { background: #5478b6; }
 .company-panel .table-wrap { margin-top: 14px; overflow: auto; }
 .company-panel th small { display: block; font-weight: 400; color: var(--muted); }

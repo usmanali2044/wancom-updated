@@ -8,10 +8,11 @@ const methods = {
 };
 
 export function monthlyCityStatement(data) {
-  const { billing, growth, branches, month, partial, asOf } = data;
+  const { billing, growth, branches, month, partial, asOf, wholesale } = data;
   const branchNames = new Map(branches.map(({ id, name }) => [id, name]));
   const branchName = (id) => branchNames.get(id) ?? (id == null ? 'Unassigned' : `Branch #${id}`);
   const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
+  const subscriberPaisa = sum(billing.payments, 'paisa');
   const monthLabel = months.format(new Date(`${month}-01T00:00:00Z`));
   const growthByBranch = new Map(growth.map((row) => [row.branchId, row]));
   const growthBranches = new Set([...branchNames.keys(), ...growthByBranch.keys()]);
@@ -19,10 +20,28 @@ export function monthlyCityStatement(data) {
     title: monthLabel + (partial ? ' (month to date)' : ''),
     asOf: dates.format(new Date(asOf)),
     comparison: [
-      { label: monthLabel, billed: sum(billing.invoices, 'billedPaisa'), collected: sum(billing.payments, 'paisa') },
+      { label: monthLabel, billed: sum(billing.invoices, 'billedPaisa'), collected: subscriberPaisa },
       { label: partial ? 'Prior month, same elapsed period' : 'Prior full month', billed: billing.prior.billedPaisa, collected: billing.prior.collectedPaisa },
     ],
     tables: [
+      ...(wholesale ? [
+        {
+          title: 'Total collections',
+          note: 'Dealer bandwidth payments count in the period when WANCOM verifies them.',
+          headings: ['Source', 'Collected'],
+          rows: [
+            ['Subscriber collections', reportMoney(subscriberPaisa)],
+            ['Dealer bandwidth collections', reportMoney(wholesale.totalPaisa)],
+            ['Total collected', reportMoney(subscriberPaisa + wholesale.totalPaisa)],
+          ],
+        },
+        {
+          title: 'Dealer bandwidth collections',
+          note: 'Verified payments against wholesale bandwidth bills for dealers in this city.',
+          headings: ['Dealer', 'Verified payments', 'Collected'],
+          rows: wholesale.dealers.map((row) => [row.name, row.count, reportMoney(row.paisa)]),
+        },
+      ] : []),
       {
         title: 'Invoice details',
         note: 'Invoices are selected by issue date. Payment status and balance are current.',

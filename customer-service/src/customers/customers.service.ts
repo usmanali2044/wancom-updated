@@ -9,6 +9,7 @@ import { BillingClient } from '../billing/billing.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SentimentService } from '../sentiment/sentiment.service';
 import { lockPackage, offeredPackage } from '../packages/package-availability';
+import { optionalPhone } from './phone';
 
 @Injectable()
 export class CustomersService {
@@ -45,7 +46,7 @@ export class CustomersService {
     const customer = await this.prisma.customer.update({
       where: { id: customerId },
       data: {
-        phone: data.phone,
+        phone: optionalPhone(data.phone),
         email: data.email === undefined ? undefined : customerIdentity(data.email).email,
         address: data.address,
         city: data.city,

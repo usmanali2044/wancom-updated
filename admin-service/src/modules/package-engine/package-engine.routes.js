@@ -31,6 +31,12 @@ packageEngineRouter.patch('/addons/:code', configurationRoles, asyncHandler(asyn
   const response = await customerService.patch(`/addon-types/${req.params.code}`, req.body);
   await audit(req, 'addon.updated', 'addon', req.params.code, req.body); res.json(response.data);
 }));
+packageEngineRouter.delete('/addons/:code', configurationRoles, asyncHandler(async (req, res) => {
+  const { code } = req.params;
+  const { data } = await customerService.delete(`/addon-types/${encodeURIComponent(code)}`);
+  if (data.deleted) await audit(req, 'addon.deleted', 'addon', code);
+  res.json(data);
+}));
 
 packageEngineRouter.get('/discounts', requirePermission('packages', 'read'), asyncHandler(async (req, res) => res.json((await customerService.get('/discounts')).data)));
 packageEngineRouter.post('/discounts', configurationRoles, asyncHandler(async (req, res) => {
@@ -40,6 +46,12 @@ packageEngineRouter.post('/discounts', configurationRoles, asyncHandler(async (r
 packageEngineRouter.patch('/discounts/:id', configurationRoles, asyncHandler(async (req, res) => {
   const response = await customerService.patch(`/discounts/${req.params.id}`, req.body);
   await audit(req, 'discount.updated', 'discount', req.params.id, req.body); res.json(response.data);
+}));
+packageEngineRouter.delete('/discounts/:id', configurationRoles, asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { data } = await customerService.delete(`/discounts/${encodeURIComponent(id)}`);
+  if (data.deleted) await audit(req, 'discount.deleted', 'discount', id);
+  res.json(data);
 }));
 
 packageEngineRouter.get('/requests', requirePermission('service_requests', 'read'), asyncHandler(async (req, res) => {

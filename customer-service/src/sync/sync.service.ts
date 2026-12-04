@@ -2,6 +2,7 @@ import { customerCnic, normalizeCnic } from '../privacy/cnic';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Sas4Client } from '../sas4/sas4.client';
+import { isPhoneNumber } from '../customers/phone';
 
 @Injectable()
 export class SyncService {
@@ -36,13 +37,14 @@ export class SyncService {
       : null;
 
     const existing = await this.prisma.customer.findUnique({ where: { sas4UserId } });
+    const importedPhone = String(data.phone ?? '').trim().replace(/^\+92(?=3[0-9]{9}$)/, '0');
     const base = {
       username: String(data.username),
       fullName: `${data.firstname || ''} ${data.lastname || ''}`.trim() || String(data.username),
       firstName: data.firstname || null,
       lastName: data.lastname || null,
       email: data.email ? String(data.email).toLowerCase() : null,
-      phone: data.phone ? String(data.phone) : null,
+      phone: isPhoneNumber(importedPhone) ? importedPhone : existing?.phone ?? null,
       address: data.address || null,
       city: data.city || null,
       ...customerCnic(normalizeCnic(String(data.national_id ?? ''))),

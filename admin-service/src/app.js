@@ -31,7 +31,12 @@ app.use(pinoHttp({
 }));
 app.use(helmet());
 app.use(cors({ origin: portalOrigins, credentials: true }));
-app.use(express.json({ limit: '1mb' }));
+const parseJson = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  // Receipt submissions have their own size limit after dealer authentication.
+  if (req.method === 'POST' && /^\/api\/dealers\/[0-9]+\/bandwidth\/payments\/?$/i.test(req.path)) return next();
+  return parseJson(req, res, next);
+});
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }), authRouter);
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'admin-service' }));
 app.use('/internal/dealers', internalDealerRouter);
