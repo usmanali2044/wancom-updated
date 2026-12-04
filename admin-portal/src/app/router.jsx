@@ -1,4 +1,5 @@
 import { PasswordSetupPage } from '../pages/PasswordSetupPage.jsx';
+import { StaffPasswordPage } from '../pages/StaffPasswordPage.jsx';
 import { ConnectionHome } from '../pages/ConnectionHome.jsx';
 import { ConnectionApplicationPage } from '../pages/ConnectionApplicationPage.jsx';
 import { ConnectionCoveragePage } from '../pages/ConnectionCoveragePage.jsx';
@@ -50,6 +51,7 @@ function Protected() {
   const staff = useAuthStore((s) => s.staff);
   const { pathname, search, hash } = useLocation();
   if (staff) {
+    if (staff.mustChangePassword) return <StaffPasswordPage change/>;
     if (staff.role === 'technician' && pathname !== '/technician-jobs') return <Navigate to="/technician-jobs" replace/>;
     if (pathname === '/dealer/dashboard' && !isDealerRole(staff.role)) return <Navigate to="/dashboard" replace/>;
     if (isDealerRole(staff.role) && pathname !== '/dealer/dashboard') return <Navigate to="/dealer/dashboard" replace/>;
@@ -71,6 +73,7 @@ function StaffHome() {
 export const router = createBrowserRouter([
   { path: '/', element: <ConnectionHome/> },
   { path: '/set-password', element: <PasswordSetupPage/> },
+  { path: '/staff-password', element: <StaffPasswordPage/> },
   { path: '/apply/:packageId?', element: <ConnectionCoveragePage/> },
   { path: '/apply/:packageId?/details', element: <ConnectionApplicationPage/> },
   { element: <SessionGate/>, children: [

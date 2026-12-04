@@ -152,20 +152,11 @@ function CustomerForm({ onClose, onSaved }) {
     || (form.dealerId
       ? (dealers.find((d) => String(d.id) === String(form.dealerId))?.areas || []).filter((a) => !form.branchId || String(a.branchId) === String(form.branchId))
       : []);
+  const onboardingCities = options.data?.cities || [...new Set(managers.map((m) => m.city).filter(Boolean))].sort();
+  const cityManagers = managers.filter((m) => m.city === form.city);
+  const [saving, setSaving] = useState(false);
   const selectedArea = areas.find((row) => String(row.id) === String(form.areaId)) || null;
 
-  useEffect(() => {
-    if (!needsManager || form.managerId || !managers.length) return;
-    const first = managers[0];
-    setForm((prev) => ({
-      ...prev,
-      managerId: String(first.id),
-      city: first.city || '',
-      dealerId: first.dealerId ? String(first.dealerId) : '',
-      branchId: first.branchId ? String(first.branchId) : '',
-      areaId: first.areas?.[0] ? String(first.areas[0].id) : '',
-    }));
-  }, [needsManager, managers, form.managerId]);
 
   useEffect(() => {
     if (needsManager || form.dealerId || !dealers.length) return;
@@ -189,7 +180,7 @@ function CustomerForm({ onClose, onSaved }) {
       city: manager?.city || '',
       dealerId: manager?.dealerId ? String(manager.dealerId) : '',
       branchId: manager?.branchId ? String(manager.branchId) : '',
-      areaId: manager?.areas?.[0] ? String(manager.areas[0].id) : '',
+      areaId: '',
     }));
   }
 
@@ -201,9 +192,10 @@ function CustomerForm({ onClose, onSaved }) {
     if (!/^03[0-9]{9}$/.test(form.phone)) next.phone = 'Enter an 11-digit mobile number starting with 03.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = 'Valid email required';
     if (!form.packageId) next.packageId = 'Mbps package is required';
+    if (needsManager && !form.city) next.city = 'Select a city';
     if (needsManager && !form.managerId) next.managerId = 'Assign a city manager';
     if (!form.areaId) next.areaId = 'Manager area is required';
-    if (!form.dealerId) next.dealerId = 'Dealer is required';
+    if (!needsManager && !form.dealerId) next.dealerId = 'Dealer is required';
     if (!form.branchId) next.branchId = 'Branch is required';
     setFieldErrors(next);
     return Object.keys(next).length === 0;
@@ -212,7 +204,8 @@ function CustomerForm({ onClose, onSaved }) {
   async function submit(event) {
     event.preventDefault();
     setError('');
-    if (!validate()) return;
+    if (saving || !validate()) return;
+    setSaving(true);
     try {
       await api.post('/customers', {
         password: form.password,
@@ -226,13 +219,13 @@ function CustomerForm({ onClose, onSaved }) {
         managerId: form.managerId ? Number(form.managerId) : undefined,
         areaId: Number(form.areaId),
         city: form.city,
-        dealerId: Number(form.dealerId),
+        dealerId: needsManager ? null : Number(form.dealerId),
         branchId: Number(form.branchId),
       });
       onSaved();
     } catch (failure) {
-      setError(failure.response?.data?.message || failure.message);
-    }
+      setError(failure.response?.data?.errors?.[0]?.message || failure.response?.data?.message || failure.message);
+    } finally { setSaving(false); }
   }
 
   if (options.isLoading) {
@@ -244,11 +237,11 @@ function CustomerForm({ onClose, onSaved }) {
 
   return <div className="modal-backdrop"><form className="modal" onSubmit={submit}>
     <div className="panel-heading"><div><span className="eyebrow">Create account</span><h2>New customer</h2></div><button type="button" className="ghost" onClick={onClose}>Close</button></div>
-    <p className="muted">Choose the Mbps package and the city manager area. Dealer, branch, NAS IP, framed IP and ONU are assigned automatically from that scope.</p>
+    <p className="muted">{needsManager ? 'Choose the city, WANCOM branch manager and coverage area for this customer.' : 'Choose a package and an area in your dealer branch.'}</p>
     <div className="form-grid">
       <label>Full name<input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })}/>{fieldErrors.fullName && <small className="form-error">{fieldErrors.fullName}</small>}</label>
       <label>CNIC<CnicInput required value={form.cnic} onChange={(cnic) => setForm({ ...form, cnic })}/>{fieldErrors.cnic && <small className="form-error">{fieldErrors.cnic}</small>}</label>
-      <label>Temporary password<input required minLength="6" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/>{fieldErrors.password && <small className="form-error">{fieldErrors.password}</small>}</label>
+      <label>Temporary password<input required minLength="6" maxLength={72} type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/>{fieldErrors.password && <small className="form-error">{fieldErrors.password}</small>}</label>
       <label>Phone<PhoneInput mobile required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/>{fieldErrors.phone && <small className="form-error">{fieldErrors.phone}</small>}</label>
       <label>Email<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })}/>{fieldErrors.email && <small className="form-error">{fieldErrors.email}</small>}<small>The app username is the part before @.</small></label>
       <label>Address<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })}/></label>
@@ -259,10 +252,13 @@ function CustomerForm({ onClose, onSaved }) {
         {packages.map((pkg) => <option key={pkg.id} value={pkg.id}>{pkg.label || mbpsLabel(pkg)}</option>)}
       </select>{fieldErrors.packageId && <small className="form-error">{fieldErrors.packageId}</small>}</label>
 
+      {needsManager && <label>City<select required value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value, managerId: '', branchId: '', areaId: '', dealerId: '' })}>
+        <option value="">Select city</option>{onboardingCities.map((city) => <option key={city} value={city}>{city}</option>)}
+      </select>{fieldErrors.city && <small className="form-error">{fieldErrors.city}</small>}</label>}
       {needsManager ? (
-        <label>Assign to manager<select required value={form.managerId} onChange={(event) => applyManager(event.target.value)}>
+        <label>Assign to manager<select required value={form.managerId} disabled={!form.city} onChange={(event) => applyManager(event.target.value)}>
           <option value="">Select city manager</option>
-          {managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.label}</option>)}
+          {cityManagers.map((manager) => <option key={manager.id} value={manager.id}>{manager.label}</option>)}
         </select>{fieldErrors.managerId && <small className="form-error">{fieldErrors.managerId}</small>}</label>
       ) : (
         <label>Dealer<select required value={form.dealerId} onChange={(event) => {
@@ -281,7 +277,7 @@ function CustomerForm({ onClose, onSaved }) {
         </select></label>
       )}
 
-      <label>Manager area<select required value={form.areaId} onChange={(event) => setForm({ ...form, areaId: event.target.value })}>
+      <label>Coverage area<select required disabled={needsManager && !selectedManager} value={form.areaId} onChange={(event) => setForm({ ...form, areaId: event.target.value })}>
         <option value="">Select area</option>
         {areas.map((area) => <option key={area.id} value={area.id}>{area.name}{area.city ? ` · ${area.city}` : ''}</option>)}
       </select>{fieldErrors.areaId && <small className="form-error">{fieldErrors.areaId}</small>}</label>
@@ -291,14 +287,16 @@ function CustomerForm({ onClose, onSaved }) {
       <span className="eyebrow">Assignment preview</span>
       <dl>
         <dt>Mbps package</dt><dd>{selectedPackage ? `${selectedPackage.downloadMbps || Math.round(selectedPackage.downloadKbps / 1024)} Mbps · Rs ${selectedPackage.pricePkr}/mo` : 'Not selected'}</dd>
-        <dt>Manager</dt><dd>{selectedManager ? `${selectedManager.name} (@${selectedManager.username})` : (needsManager ? 'Not selected' : 'Dealer portal create')}</dd>
-        <dt>City / dealer</dt><dd>{form.city || '—'} · {selectedManager?.dealerName || dealers.find((d) => String(d.id) === String(form.dealerId))?.businessName || '—'}</dd>
+        <dt>Manager</dt><dd>{selectedManager ? `${selectedManager.name}${selectedManager.username ? ' (@' + selectedManager.username + ')' : ''}` : (needsManager ? 'Not selected' : 'Dealer portal create')}</dd>
+        <dt>City</dt><dd>{form.city || '—'}</dd>
+        {!needsManager && <><dt>Dealer</dt><dd>{dealers.find((d) => String(d.id) === String(form.dealerId))?.businessName || '—'}</dd></>}
         <dt>Branch / area</dt><dd>{selectedManager?.branchName || form.branchId || '—'} · {selectedArea?.name || '—'}</dd>
-        <dt>Network</dt><dd>Configure PPPoE after creating the subscriber</dd>
       </dl>
     </section>
 
-    {error && <div className="form-error">{error}</div>}
-    <button className="primary wide" type="submit">Create customer</button>
+    {needsManager && !managers.length && <p className="form-error" role="status">No active WANCOM branch manager is available. Create or enable a manager and assign their WANCOM branch and location.</p>}
+    {needsManager && selectedManager && !areas.length && <p className="form-error" role="status">This manager’s branch has no active coverage areas. Add coverage under Locations first. Existing managers do not create coverage areas automatically.</p>}
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <button className="primary wide" type="submit" disabled={saving || (needsManager && (!selectedManager || !areas.length))}>{saving ? 'Creating…' : 'Create customer'}</button>
   </form></div>;
 }

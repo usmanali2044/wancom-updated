@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { applyRoleMasking } from '../../lib/masking.js';
 import { httpError } from '../../middleware/error-handler.js';
-import { createSafepayCheckout, sandboxInvoiceForCustomer, verifySafepayCheckout } from '../safepay/safepay.service.js';
+import { createSafepayCheckout, sandboxInvoiceForCustomer, safepaySandboxEnabled, verifySafepayCheckout } from '../safepay/safepay.service.js';
 import { createStripeCheckout, stripeCheckoutEnabled } from '../stripe/stripe.service.js';
 import { env } from '../../config/env.js';
 import {
@@ -91,7 +91,9 @@ paymentsRouter.post('/credits/adjustment', asyncHandler(async (req, res) => {
 
 paymentsRouter.get('/checkout-capabilities', asyncHandler(async (req, res) => {
   const safepayInvoiceId = req.actor?.actorRole === 'customer' ? await sandboxInvoiceForCustomer(Number(req.actor.actorId)) : null;
-  res.json({ stripeTestMode: stripeCheckoutEnabled, safepayInvoiceId });
+  res.set('Cache-Control', 'no-store');
+  res.json({ stripeTestMode: stripeCheckoutEnabled,
+    safepayTestMode: safepaySandboxEnabled && !env.SAFEPAY_SANDBOX_INVOICE_ID, safepayInvoiceId });
 }));
 
 for (const [route, operation] of [['safepay-checkout', createSafepayCheckout], ['safepay-verify', verifySafepayCheckout]]) {

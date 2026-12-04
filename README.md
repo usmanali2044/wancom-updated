@@ -4,7 +4,11 @@ Final Year Project · **AI-Driven ISP Management and Automation Portal**
 
 A public connection application site, staff and dealer web portals, and an Android app backed by Customer, Admin, Billing and Sentiment services.
 
-[**Latest developer setup and handoff**](usman2.md) covers Windows setup, database restore, Android, Safepay Test Mode, dealer billing and dashboard reporting. Use the privately shared handoff ZIP for the existing demo data and sandbox configuration.
+[**Current changes and handover for Ahmad**](ahmad.readme) covers the current Admin → Manager → Technician → Customer workflow, SafePay sandbox, Namecheap email, model usage and testing status.
+
+[**Run on the current Mac**](RUN-LOCAL.md) contains the portal/backend and Android commands. A fresh clone also needs dependencies, private environment settings and a prepared database; local data and credentials are excluded from GitHub.
+
+[**Earlier developer setup and handoff**](usman2.md) covers Windows setup, database restore, Android, dealer billing and dashboard reporting. Read the current Ahmad handover first where behaviour differs.
 
 [**Read the overall project guide**](overall.md) for the architecture, local startup commands, feature workflows and FYP module coverage.
 

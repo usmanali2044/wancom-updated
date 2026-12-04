@@ -19,7 +19,6 @@ function stage(row) {
   if (row.activatedAt) return row.customer?.status === 'active' ? 'Active' : 'Activated';
   if (row.initialInvoiceId) return 'Awaiting full payment';
   if (!row.installedAt) return 'Awaiting installation';
-  if (!row.customer?.radiusProfile) return 'Awaiting PPPoE provisioning';
   return 'Ready for upfront invoice';
 }
 
@@ -32,7 +31,6 @@ function RequestTimeline({ row }) {
     ['Application received', true, row.createdAt],
     ['Approved', row.status === 'approved', row.reviewedAt],
     ['Installation complete', Boolean(row.installedAt), row.installedAt],
-    ['PPPoE configured', Boolean(row.customer?.radiusProfile)],
     ['Upfront invoice issued', Boolean(row.initialInvoiceId)],
     ['Paid & activated', Boolean(row.activatedAt), row.activatedAt],
   ];
@@ -54,13 +52,9 @@ function RequestActions({ row }) {
   const cache = useQueryClient();
   const [cnic, setCnic] = useState('');
   const [staffNote, setStaffNote] = useState('');
-  const [password, setPassword] = useState('');
-  const [staticIp, setStaticIp] = useState('');
-  const [mac, setMac] = useState('');
   const mutation = useMutation({
     mutationFn: async ({ action, body }) => (await api.post(`/connections/${row.id}/${action}`, body ?? {})).data,
     onSuccess: (_data, variables) => {
-      setPassword('');
       if (variables.action === 'review') setCnic('');
       return Promise.all(['connection-requests', 'connection-summary', 'dashboard', 'billing-invoices', 'billing-dashboard', 'customer-billing-summary', 'customer-billing-history'].map((key) => cache.invalidateQueries({ queryKey: [key] })));
     },
@@ -80,23 +74,12 @@ function RequestActions({ row }) {
         <button type="button" className="secondary" disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'review', body: { decision: 'rejected', staffNote } })}>Reject</button>
       </div>
     </form> : null}
-    {row.status === 'approved' && !row.installedAt ? <button className="primary" disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'install' })}>Mark installation complete</button> : null}
+    {row.status === 'approved' && !row.installedAt ? <Link className="primary" to="/technician-jobs">Track installation and manager approval</Link> : null}
     {row.installedAt && row.customer && !row.customer.hasAppPassword ? <button type="button" className="secondary"
       disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'resend-setup' })}>Resend setup link</button> : null}
     {mutation.data?.setupMailSent === true ? <p role="status">Welcome email and password setup link sent.</p> : null}
     {mutation.data?.setupMailSent === false ? <p role="status">Installation is saved. Email delivery failed. Use Resend setup link to retry.</p> : null}
-    {row.installedAt && !row.customer?.radiusProfile ? <form onSubmit={(e) => {
-      e.preventDefault();
-      mutation.mutate({ action: 'provision', body: { password, staticIp, mac } });
-    }}>
-      <div className="form-grid">
-        <label>PPPoE password<input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={password} onChange={(e) => setPassword(e.target.value)}/></label>
-        <label>Static IPv4 (optional)<input value={staticIp} onChange={(e) => setStaticIp(e.target.value)}/></label>
-        <label>Device MAC (optional)<input value={mac} onChange={(e) => setMac(e.target.value)}/></label>
-      </div>
-      <button className="primary" disabled={mutation.isPending} style={{ marginTop: 12 }}>Save PPPoE settings</button>
-    </form> : null}
-    {row.installedAt && row.customer?.radiusProfile && !row.initialInvoiceId ? <button className="primary" disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'invoice' })}>Issue upfront invoice</button> : null}
+    {row.installedAt && !row.initialInvoiceId ? <button className="primary" disabled={mutation.isPending} onClick={() => mutation.mutate({ action: 'invoice' })}>Issue upfront invoice</button> : null}
     {mutation.isError ? <p role="alert">{mutation.error.response?.data?.message || 'The action could not be completed.'}</p> : null}
     {mutation.data?.mailSent === false ? <p role="status">The review was saved. Email delivery failed. Contact the applicant directly.</p> : null}
   </>;

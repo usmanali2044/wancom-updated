@@ -1,6 +1,6 @@
 import { PhoneInput } from '../../components/PhoneInput.jsx';
 import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, UserPlus } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { ErrorState, LoadingState } from '../../components/LoadingState.jsx';
@@ -9,50 +9,81 @@ import { StatusBadge } from '../../components/StatusBadge.jsx';
 import { useAuthStore } from '../../stores/authStore.js';
 import { OpsLedger } from '../../components/OpsLedger.jsx';
 import { formatCount } from '../opsModel.js';
+import { FilterBar } from '../../components/FilterBar.jsx';
+import { Link } from 'react-router-dom';
 
 export function StaffDirectory({ mode }) {
   const [showCreate, setShowCreate] = useState(false);
   const [managerTarget, setManagerTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [creationNotice, setCreationNotice] = useState(null);
+  const [statusNotice, setStatusNotice] = useState(null);
+  const [roleFilter, setRoleFilter] = useState('');
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.staff);
   const staff = useQuery({ queryKey: ['staff'], queryFn: async () => (await api.get('/staff')).data });
   const locations = useQuery({ queryKey: ['locations'], queryFn: async () => (await api.get('/locations')).data });
-  const rows = (staff.data || []).filter((row) => mode !== 'managers' || row.role === 'manager');
+  const rows = (staff.data || []).filter((row) => mode === 'managers' ? row.role === 'manager' : !roleFilter || row.role === roleFilter);
+  const roleChoices = [
+    ...(me.role === 'super_admin' ? [{ value: 'super_admin', label: 'Super Admin' }, { value: 'admin', label: 'Admins' }] : []),
+    { value: 'manager', label: 'Managers' }, { value: 'technician', label: 'Technicians' },
+    { value: 'finance', label: 'Finance' }, { value: 'noc', label: 'NOC' }, { value: 'support', label: 'Support' },
+  ];
 
-  async function toggleDisabled(row) {
-    await api.patch(`/staff/${row.id}`, { status: row.status === 'active' ? 'disabled' : 'active' });
-    queryClient.invalidateQueries({ queryKey: ['staff'] });
-  }
+  const statusChange = useMutation({
+    mutationFn: async (row) => (await api.patch(`/staff/${row.id}`, { status: row.status === 'active' ? 'disabled' : 'active' })).data,
+    onMutate: () => setStatusNotice(null),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff'], (people) => people?.map((person) => person.id === updated.id ? updated : person));
+      setStatusNotice({ failed: false, text: `${updated.name} ${updated.status === 'disabled' ? 'disabled. Existing sign-in sessions have been revoked.' : 'enabled. They can sign in again.'}` });
+      return queryClient.invalidateQueries({ queryKey: ['staff'] });
+    },
+    onError: (error) => setStatusNotice({ failed: true, text: error.response?.data?.errors?.[0]?.message || error.response?.data?.message || 'Could not update account status. Please try again.' }),
+  });
 
   return <>
     <PageHeader
       eyebrow="Access control"
       title={mode === 'managers' ? 'Managers' : 'Staff users'}
-      description={mode === 'managers' ? 'Assign WANCOM branch managers to locations with configured coverage.' : 'Manage administrators and managers from one directory.'}
+      description={mode === 'managers' ? 'Assign WANCOM branch managers to locations with configured coverage.' : 'Find staff by role and review their portal access. Register and manage technicians in Technician jobs.'}
       actions={<button className="primary" onClick={() => setShowCreate(true)}><UserPlus size={17}/>Add {mode === 'managers' ? 'manager' : 'staff user'}</button>}
     />
+    {creationNotice && <div className={creationNotice.failed ? 'form-error' : 'panel'} role="status">{creationNotice.text}</div>}
+    {statusNotice && <div className={statusNotice.failed ? 'form-error' : 'panel'} role={statusNotice.failed ? 'alert' : 'status'}>{statusNotice.text}</div>}
     {staff.data && <OpsLedger tiles={[
       { id: 'people', label: mode === 'managers' ? 'Managers' : 'Staff', value: formatCount(rows.length) },
       { id: 'active', label: 'Active', value: formatCount(rows.filter((row) => row.status === 'active').length) },
       { id: 'disabled', label: 'Disabled', value: formatCount(rows.filter((row) => row.status !== 'active').length), problem: rows.some((row) => row.status !== 'active') },
     ]}/>}
+    {mode !== 'managers' && <FilterBar groups={[{ label: 'Role', value: roleFilter, onChange: setRoleFilter, options: [{ value: '', label: 'All roles' }, ...roleChoices] }]}/>}
     {staff.isLoading ? <LoadingState/> : staff.error ? <ErrorState error={staff.error}/> :
       <div className="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Locations</th><th>Status</th><th>Actions</th></tr></thead><tbody>
         {rows.map((row) => <tr key={row.id}>
           <td className="person"><strong>{row.name}</strong><small>{row.email}</small></td>
           <td>{row.role.replace('_', ' ')}</td>
-          <td>{row.locations.map((entry) => entry.location.name).join(', ') || 'All / not scoped'}</td>
+          <td>{row.locations.map((entry) => entry.location.name).join(', ') || (row.role === 'technician' ? 'See technician record' : 'All / not scoped')}</td>
           <td><StatusBadge value={row.status}/></td>
           <td><div style={{ display: 'flex', gap: 8 }}>
-            <button className="ghost" disabled={row.id === me.id} onClick={() => toggleDisabled(row)}>{row.status === 'active' ? 'Disable' : 'Enable'}</button>
+            {row.role === 'technician' ? <Link className="ghost" to="/technician-jobs">Manage technician</Link> : <button className="ghost" type="button" disabled={row.id === me.id || statusChange.isPending}
+              aria-busy={statusChange.isPending && statusChange.variables?.id === row.id}
+              onClick={() => statusChange.mutate(row)}>{statusChange.isPending && statusChange.variables?.id === row.id ? 'Saving…' : row.status === 'active' ? 'Disable' : 'Enable'}</button>}
             {row.role === 'manager' && <button className="ghost" type="button" onClick={() => setManagerTarget(row)}>Assign location</button>}
-            {me.role === 'super_admin' && row.role !== 'super_admin' && row.id !== me.id &&
+            {me.role === 'super_admin' && !['super_admin', 'technician'].includes(row.role) && row.id !== me.id &&
               <button className="ghost" style={{ color: '#a44234' }} onClick={() => setDeleteTarget(row)}><Trash2 size={15}/>Delete</button>}
           </div></td>
         </tr>)}
+        {!rows.length && <tr><td colSpan={5}>No staff accounts match this role.</td></tr>}
       </tbody></table></div>}
-    {showCreate && <StaffForm managerOnly={mode === 'managers'} actorRole={me.role} locations={locations.data || []} onClose={() => setShowCreate(false)} onSaved={() => { setShowCreate(false); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
+    {showCreate && <StaffForm managerOnly={mode === 'managers'} actorRole={me.role} locations={locations.data || []} onClose={() => setShowCreate(false)} onSaved={(created) => {
+      setShowCreate(false);
+      const status = created.welcomeEmail?.status;
+      const failed = ['failed', 'not_configured'].includes(status);
+      setCreationNotice({ failed, text: status === 'sent'
+        ? `Manager account created. Welcome email sent to ${created.email}.`
+        : failed ? 'Manager account created, but the welcome email was not sent. Do not create the account again. Check the email configuration and provide the login details to the manager.'
+          : 'Staff account created.' });
+      queryClient.invalidateQueries({ queryKey: ['staff'] });
+    }}/>}
     {managerTarget && <ManagerAssignment staff={managerTarget} locations={locations.data || []} onClose={() => setManagerTarget(null)}
       onSaved={() => { setManagerTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
     {deleteTarget && <DeleteStaffDialog staff={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
@@ -88,8 +119,8 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const invalidPhone = Boolean(form.phone && !/^[0-9]{11}$/.test(form.phone));
-  const superRoles = ['admin','manager','finance','noc','support','technician'];
-  const adminRoles = ['manager','finance','noc','support','technician'];
+  const superRoles = ['admin','manager','finance','noc','support'];
+  const adminRoles = ['manager','finance','noc','support'];
   const roles = actorRole === 'super_admin' ? superRoles : adminRoles;
   function toggle(id) { setForm({ ...form, locationIds: form.locationIds.includes(id) ? form.locationIds.filter((value) => value !== id) : [...form.locationIds, id] }); }
   async function submit(event) {
@@ -105,8 +136,8 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
     setSaving(true);
     setError('');
     try {
-      await api.post('/staff', { ...form, name, username: username || undefined });
-      onSaved();
+      const { data } = await api.post('/staff', { ...form, name, username: username || undefined });
+      onSaved(data);
     } catch (failure) {
       const response = failure.response?.data;
       setError(response?.errors?.[0]?.path?.[0] === 'phone'
@@ -136,6 +167,7 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
       {form.role === 'manager' && <ManagerLocationSelect locations={locations} locationId={form.locationIds[0]}
         onChange={(location) => setForm({ ...form, locationIds: location ? [location.id] : [], allowedBranchIds: location ? [location.branch.id] : [] })}/>}
     </div>
+    {form.role === 'manager' && <p className="muted">The manager will receive a welcome email with their username, password and portal link at the email address above.</p>}
     {['support','technician'].includes(form.role) && <fieldset><legend>Assigned locations</legend><div className="check-grid">{locations.map((location) => <label key={location.id}><input type="checkbox" checked={form.locationIds.includes(location.id)} onChange={() => toggle(location.id)}/>{location.name} <small>({location.city || location.name})</small></label>)}</div></fieldset>}
     {error && <div className="form-error" role="alert">{error}</div>}<button className="primary wide" disabled={saving || invalidPhone}>{saving ? 'Creating staff account…' : 'Create staff account'}</button>
   </form></div>;

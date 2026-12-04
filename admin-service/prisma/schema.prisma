@@ -35,6 +35,10 @@ model StaffUser {
   phone            String?           @db.VarChar(20)
   employeeCode     String?           @unique @map("employee_code") @db.VarChar(50)
   passwordHash     String            @map("password_hash") @db.VarChar(255)
+  mustChangePassword Boolean         @default(false) @map("must_change_password")
+  temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at")
+  passwordResetHash String?          @unique @map("password_reset_hash") @db.VarChar(64)
+  passwordResetExpiresAt DateTime?    @map("password_reset_expires_at")
   role             StaffRole
   status           StaffStatus       @default(active)
   dealerId         Int?              @map("dealer_id")
@@ -187,6 +191,8 @@ model Branch {
   dealer    Dealer?  @relation(fields: [dealerId], references: [id], onDelete: SetNull)
   location  Location? @relation(fields: [locationId], references: [id], onDelete: Restrict)
   areas     Area[]
+  workingDays Json? @map("working_days")
+  holidays Json?
 
   @@index([city, isActive])
   @@map("branches")
@@ -355,11 +361,26 @@ model Technician {
   assignedAreaIds    Json?           @map("assigned_area_ids")
   isAvailable        Boolean         @default(true) @map("is_available")
   currentJobCount    Int             @default(0) @map("current_job_count")
-  maxJobsPerDay      Int             @default(8) @map("max_jobs_per_day")
+  // Legacy column retained to preserve existing data. Dispatch does not enforce a daily task limit.
+  maxJobsPerDay      Int             @default(3) @map("max_jobs_per_day")
+  branchId           Int?            @map("branch_id")
+  managerId          Int?            @map("manager_id")
+  cnic               String?         @db.VarChar(20)
+  address            String?         @db.Text
+  photo              String?         @db.MediumText
+  emergencyContact   String?         @map("emergency_contact") @db.VarChar(200)
+  joinedAt           DateTime?       @map("joined_at") @db.Date
+  employmentStatus   String          @default("active") @map("employment_status") @db.VarChar(20)
+  terminationReason  String?         @map("termination_reason") @db.Text
+  terminationEffectiveDate DateTime? @map("termination_effective_date") @db.Date
+  terminationRequestedBy Int?       @map("termination_requested_by")
+  terminatedAt       DateTime?       @map("terminated_at")
   totalJobsCompleted Int             @default(0) @map("total_jobs_completed")
   avgRating          Decimal?        @map("avg_rating") @db.Decimal(3, 2)
   staff              StaffUser       @relation(fields: [staffId], references: [id], onDelete: Cascade)
   jobs               TechnicianJob[]
+  leaves             TechnicianLeave[]
+  messages           TechnicianMessage[]
 
   @@map("technicians")
 }
@@ -367,7 +388,22 @@ model Technician {
 model TechnicianJob {
   id             Int        @id @default(autoincrement())
   jobNumber      String     @unique @map("job_no") @db.VarChar(30)
-  technicianId   Int        @map("technician_id")
+  technicianId   Int?       @map("technician_id")
+  branchId       Int?       @map("branch_id")
+  areaId         Int?       @map("area_id")
+  connectionId   String?    @unique @map("connection_id") @db.VarChar(36)
+  queueReason    String?    @map("queue_reason") @db.VarChar(200)
+  assignmentReason String?  @map("assignment_reason") @db.VarChar(300)
+  customerName   String?    @map("customer_name") @db.VarChar(120)
+  customerPhone  String?    @map("customer_phone") @db.VarChar(30)
+  latitude       Float?
+  longitude      Float?
+  evidence       Json?
+  equipment      String?    @db.Text
+  blocker        String?    @db.Text
+  approvedBy     Int?       @map("approved_by")
+  approvedAt     DateTime?  @map("approved_at")
+  revision       Int        @default(0)
   customerId     Int        @map("customer_id")
   feedbackId     Int?       @map("feedback_id")
   supportTicketId Int?      @unique @map("support_ticket_id")
@@ -383,8 +419,55 @@ model TechnicianJob {
   customerRating Int?       @map("customer_rating")
   createdBy      Int?       @map("created_by")
   createdAt      DateTime   @default(now()) @map("created_at")
-  technician     Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  technician     Technician? @relation(fields: [technicianId], references: [id], onDelete: Restrict)
+  events         TechnicianJobEvent[]
 
   @@index([technicianId, status])
   @@map("technician_jobs")
+}
+
+model TechnicianJobEvent {
+  id Int @id @default(autoincrement())
+  jobId Int @map("job_id")
+  actorId Int? @map("actor_id")
+  action String @db.VarChar(40)
+  detail Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  job TechnicianJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  @@index([jobId, createdAt])
+  @@map("technician_job_events")
+}
+
+model TechnicianLeave {
+  id Int @id @default(autoincrement())
+  technicianId Int @map("technician_id")
+  branchId Int @map("branch_id")
+  managerId Int @map("manager_id")
+  startDate DateTime @map("start_date") @db.Date
+  endDate DateTime @map("end_date") @db.Date
+  reason String @db.Text
+  status String @default("pending") @db.VarChar(20)
+  response String? @db.Text
+  reviewedBy Int? @map("reviewed_by")
+  reviewedAt DateTime? @map("reviewed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  technician Technician @relation(fields: [technicianId], references: [id], onDelete: Restrict)
+  @@index([technicianId, status, startDate, endDate])
+  @@map("technician_leaves")
+}
+
+model TechnicianMessage {
+  id Int @id @default(autoincrement())
+  technicianId Int @map("technician_id")
+  branchId Int @map("branch_id")
+  managerId Int @map("manager_id")
+  senderId Int @map("sender_id")
+  jobId Int? @map("job_id")
+  text String @db.Text
+  attachments Json?
+  readAt DateTime? @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  technician Technician @relation(fields: [technicianId], references: [id], onDelete: Restrict)
+  @@index([technicianId, managerId, createdAt])
+  @@map("technician_messages")
 }

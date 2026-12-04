@@ -36,7 +36,7 @@ export class BillingClient {
     try {
       return (await this.http.get('/internal/payments/checkout-capabilities', { headers: this.actorHeaders(customerId) })).data;
     } catch {
-      return { stripeTestMode: false };
+      throw new HttpException('Payment options are temporarily unavailable. Please refresh and try again.', 503);
     }
   }
 

@@ -1,5 +1,18 @@
 # WANCOM Billing & Payment Microservice
 
+## Safepay sandbox checkout
+
+With `SAFEPAY_SANDBOX_PUBLIC_KEY` and `SAFEPAY_SANDBOX_SECRET` configured in a
+non-production environment, customers can open Safepay Test Mode checkout for
+their own issued, partially paid or overdue invoices with a positive balance.
+`SAFEPAY_SANDBOX_INVOICE_ID` is an optional restriction for a single-invoice demo;
+leave it unset for ordinary local testing. It is not required to enable checkout.
+The capabilities endpoint includes `safepayTestMode` and retains `safepayInvoiceId`
+for older app builds. The mobile app refreshes availability and distinguishes
+payment-service outages from disabled gateways. No invoice is marked paid based
+on a browser redirect; settlement still requires the verified matching sandbox
+payment. For Android USB testing, reverse port 3002 for the checkout return page.
+
 > Implementation status: the Express/MySQL service described below is implemented. It now supports dealer-scoped invoices and reports, monthly summaries, cash/bank-transfer/cheque collections, advance payments, append-only billing transactions, reminders, automatic overdue suspension/reactivation, and runtime billing settings. The online gateway remains disabled for now; the older signed simulation endpoints remain only for backward-compatible FYP testing.
 
 > The Prisma schema in `prisma/schema.prisma` is the database source of truth. Apply it with `npm run prisma:push`. Invoices and payments are created through the billing workflow. Historical simulator notes below describe the original demo.

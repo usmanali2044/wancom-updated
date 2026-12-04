@@ -8,6 +8,7 @@ import { customerService } from '../../integrations/customer-service.client.js';
 import { billingHeaders, billingService } from '../../integrations/billing-service.client.js';
 import { isWithinCoverage } from './coverage.js';
 import { mobileNumber } from '../../lib/phone.js';
+import { queueInstallation } from '../technicians/assignment.js';
 
 export const publicConnectionRouter = Router();
 export const connectionRouter = Router();
@@ -114,14 +115,13 @@ connectionRouter.post('/:id/review', asyncHandler(async (req, res) => {
     staffNote: z.string().trim().max(400).optional(),
   }).parse(req.body);
   const data = await change(req, 'review', { ...fields, actorId: req.user.id });
+  if (fields.decision === 'approved') await queueInstallation(data);
   if (data.mailSent !== null) await audit(req, `connection.${fields.decision}`, 'connection', data.id, { customerId: data.customerId });
   res.json(data);
 }));
 
 connectionRouter.post('/:id/install', asyncHandler(async (req, res) => {
-  const data = await change(req, 'install');
-  if (data.changed) await audit(req, 'connection.installed', 'connection', data.id, { customerId: data.customerId });
-  res.json(data);
+  res.status(409).json({ message: 'Review the technician’s submitted installation in Technician operations. The owning branch manager must approve it there.' });
 }));
 
 connectionRouter.post('/:id/resend-setup', asyncHandler(async (req, res) => {

@@ -31,7 +31,7 @@ app.use(pinoHttp({
 }));
 app.use(helmet());
 app.use(cors({ origin: portalOrigins, credentials: true }));
-const parseJson = express.json({ limit: '1mb' });
+const parseJson = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Receipt submissions have their own size limit after dealer authentication.
   if (req.method === 'POST' && /^\/api\/dealers\/[0-9]+\/bandwidth\/payments\/?$/i.test(req.path)) return next();

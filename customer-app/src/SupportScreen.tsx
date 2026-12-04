@@ -10,11 +10,12 @@ type Turn = { role: 'user' | 'assistant'; content: string; staff?: boolean };
 type Ticket = {
   id: number; number: string; subject: string; category: 'network' | 'billing' | 'general';
   state: string; rating?: number; fieldUnavailable?: boolean; jobNumber?: string; messages?: Turn[];
+  queueReason?: string; technician?: { name: string; employeeCode: string }; scheduledAt?: string;
 };
 const endpoint = '/api/customer/me/support';
 const categories = { network: 'Network issue', billing: 'Billing and pricing', general: 'General service query' };
 const states: Record<string, string> = {
-  open: 'Open', awaiting_assignment: 'Awaiting assignment', scheduled: 'Technician assigned',
+  queued: 'Waiting for technician', blocked: 'Visit blocked', awaiting_approval: 'Awaiting manager review', open: 'Open', awaiting_assignment: 'Awaiting assignment', scheduled: 'Technician assigned',
   in_progress: 'Visit in progress', completed: 'Field work completed', resolved: 'Resolved',
 };
 
@@ -95,6 +96,8 @@ export function SupportScreen({ t }: { t: Theme }) {
       <View style={styles.row}><Text style={[styles.heading, { color: t.text }]}>{categories[row.category]}</Text><TicketState t={t} ticket={row}/></View>
       {row.jobNumber ? <Text style={{ color: t.muted }}>Visit reference {row.jobNumber}</Text> : null}
       {row.state === 'awaiting_assignment' && !row.fieldUnavailable ? <Text style={{ color: t.muted }}>Your visit request is with the field team.</Text> : null}
+      {row.queueReason && <Text style={{ color: t.muted }}>{row.queueReason}</Text>}
+      {row.technician && <Text style={{ color: t.text }}>Assigned technician: {row.technician.name} · {row.technician.employeeCode}</Text>}
       {row.rating ? <Text style={{ color: t.muted }}>Support rating {row.rating}/5</Text> : null}
     </Card> : !detail ? <Card t={t} tone="mint">
       <Text style={[styles.heading, { color: t.text }]}>Tell us what’s happening</Text>
@@ -110,9 +113,10 @@ export function SupportScreen({ t }: { t: Theme }) {
       <Field t={t} value={text} onChange={setText} placeholder="Your message" multiline maxLength={1500}/>
       <Btn t={t} label={detail ? 'Send message' : 'Send and create ticket'} disabled={!text.trim()} loading={request.isPending} onPress={send}/>
     </Card> : null}
-    {row?.category === 'network' && ['open', 'awaiting_assignment'].includes(row.state) && !closing && !row.fieldUnavailable ?
+    {row?.category === 'network' && ['open', 'awaiting_assignment', 'queued'].includes(row.state) && !closing && !row.fieldUnavailable ?
       <Btn t={t} kind="ghost" label={row.state === 'open' ? 'Request a visit' : 'Check technician availability'} disabled={request.isPending}
         onPress={() => request.mutate({ suffix: '/' + row.id + '/visit', data: {} })}/> : null}
+    {row?.category === 'network' && ['completed', 'resolved'].includes(row.state) && <Card t={t}><Text style={{ color: t.text, fontWeight: '800' }}>Still having the same issue?</Text><Field t={t} value={text} onChange={setText} placeholder="Describe what is still wrong" multiline maxLength={1500}/><Btn t={t} label="Report issue still unresolved" kind="ghost" disabled={request.isPending || text.trim().length < 5} onPress={() => request.mutate({ suffix: '/' + row.id + '/reopen', data: { reason: text.trim() } })}/></Card>}
     {row && ['open', 'completed'].includes(row.state) ? <View style={{ marginTop: 9 }}>
       {closing ? <Card t={t}>
         <Text style={[styles.heading, { color: t.text }]}>How was the support?</Text>

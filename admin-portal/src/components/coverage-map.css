@@ -1,4 +1,17 @@
 .coverage-map-field { min-width: 0; }
+.coverage-location-search { display: grid; gap: 8px; margin-bottom: 14px; min-width: 0; }
+.coverage-search-controls { display: flex; gap: 8px; }
+.coverage-search-controls input { min-width: 0; flex: 1; font-size: 1rem; }
+.coverage-search-controls button { min-height: 44px; flex-shrink: 0; }
+.coverage-location-search > p { margin: 0; font-size: .875rem; }
+.coverage-search-results { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line, #cad8d2); border-radius: 9px; overflow: hidden; }
+.coverage-search-results li + li { border-top: 1px solid var(--line, #cad8d2); }
+.coverage-search-results button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px; border: 0; border-radius: 0; text-align: left; background: var(--surface, #fff); color: var(--ink, #243f34); }
+.coverage-search-results button svg { flex-shrink: 0; }
+.coverage-search-results button span { min-width: 0; overflow-wrap: anywhere; }
+.coverage-search-results button:hover { background: var(--subtle, #edf6f1); }
+.coverage-search-results button:focus-visible { outline: 2px solid var(--teal, #087c75); outline-offset: -3px; }
+@media (max-width: 440px) { .coverage-search-controls { flex-direction: column; } }
 .coverage-map-canvas {
   height: clamp(240px, 40vw, 340px);
   background: #dce8de;

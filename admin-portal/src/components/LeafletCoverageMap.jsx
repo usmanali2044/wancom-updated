@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { CoverageLocationSearch } from './CoverageLocationSearch.jsx';
 
 const mapTilerKey = import.meta.env.VITE_MAPTILER_KEY;
 const tileUrl = mapTilerKey
@@ -9,7 +10,7 @@ const tileUrl = mapTilerKey
 const osmAttribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const attribution = mapTilerKey ? `© <a href="https://www.maptiler.com/copyright/">MapTiler</a> · ${osmAttribution}` : osmAttribution;
 
-export default function LeafletCoverageMap({ center, radiusMeters, pin, onChange, circleAtPin = false, label }) {
+export default function LeafletCoverageMap({ center, radiusMeters, pin, onChange, circleAtPin = false, label, searchCity }) {
   const element = useRef(null);
   const mapRef = useRef(null);
   const [tileError, setTileError] = useState(false);
@@ -58,6 +59,10 @@ export default function LeafletCoverageMap({ center, radiusMeters, pin, onChange
   }, [latitude, longitude, pinLat, pinLng, radiusMeters, circleAtPin]);
 
   return <div className="coverage-map-field">
+    {searchCity && interactive && <CoverageLocationSearch city={searchCity} onSelect={({ latitude, longitude }) => {
+      mapRef.current?.setView([latitude, longitude], 16, { animate: false });
+      onChangeRef.current?.({ latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) });
+    }}/>}
     <div className="coverage-map-canvas" ref={element} role="region" aria-label={label}/>
     {tileError ? <small role="status">Some map tiles could not load. Use the coordinate fields if needed.</small> : null}
   </div>;

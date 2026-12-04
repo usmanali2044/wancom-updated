@@ -13,6 +13,12 @@ const schema = z.object({
   BILLING_SERVICE_URL: z.string().url().default('http://127.0.0.1:3002'),
   INTERNAL_SERVICE_SECRET: z.string().min(16),
   ADMIN_PORTAL_ORIGIN: z.string().default('http://localhost:5173'),
+  STAFF_PORTAL_URL: z.string().url().optional(),
+  MAIL_HOST: z.string().default('mail.privateemail.com'),
+  MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  MAIL_USER: z.string().default(''),
+  MAIL_PASS: z.string().default(''),
+  MAIL_FROM: z.string().default(''),
 });
 
 export const env = schema.refine(

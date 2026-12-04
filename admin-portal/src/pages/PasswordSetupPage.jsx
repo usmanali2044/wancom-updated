@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import axios from 'axios';
 import { ConnectionLayout } from '../components/ConnectionLayout.jsx';
-import { api } from '../lib/api.js';
+import { saveAppPassword } from '../lib/passwordSetup.js';
 
 export function PasswordSetupPage() {
   const [token] = useState(() => window.location.hash.slice(1));
@@ -25,15 +24,13 @@ export function PasswordSetupPage() {
     }
     setSaving(true);
     try {
-      const { data } = await axios.post('/public/connections/password-setup', { token, password, confirmPassword }, {
-        baseURL: api.defaults.baseURL,
-      });
+      const data = await saveAppPassword(token, password, confirmPassword);
       setUsername(data.username);
       setPassword('');
       setConfirmPassword('');
       window.history.replaceState(window.history.state, '', window.location.pathname);
     } catch (err) {
-      setError(err.response?.data?.message || 'The password could not be saved. Try again.');
+      setError(err.response?.data?.message || 'Could not reach password setup. Check your connection and try again.');
     } finally {
       setSaving(false);
     }

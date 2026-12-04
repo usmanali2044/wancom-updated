@@ -76,6 +76,7 @@ export function LoginPage({ dealerPortal = false }) {
           {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={18} aria-hidden="true"/>
         </button>
         <div className="operator-access-links">
+          {!dealerPortal && <Link to="/staff-password">Forgot password</Link>}
           <Link to={dealerPortal ? '/login' : '/dealer/login'} state={state}>
             {dealerPortal ? 'Staff sign in' : 'Dealer sign in'}
           </Link>

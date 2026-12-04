@@ -13,7 +13,7 @@ export function parseCheckoutReturn(url: string | null): CheckoutReturn | null {
 
 export function refreshBilling(cache: QueryClient) {
   useUi.setState({ billingRefreshUntil: Date.now() + 30_000 });
-  return Promise.all(['bill', 'invoices', 'checkout-invoice', 'payments', 'credit', 'me'].map(
+  return Promise.all(['bill', 'invoices', 'checkout-capabilities', 'checkout-invoice', 'payments', 'credit', 'me'].map(
     (key) => cache.invalidateQueries({ queryKey: [key] }),
   ));
 }

@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Category, fallback, Turn, triage } from './triage';
 
 type Message = { text: string; key: string };
-type Job = { supportTicketId: number; jobNumber: string; status: string };
+type Job = { supportTicketId: number; jobNumber: string; status: string; queueReason?: string; scheduledAt?: string; technician?: { name: string; employeeCode: string } };
 const reference = (id: number) => 'WC-' + String(id).padStart(6, '0');
 const conversation = (row: SupportTicket) => row.messages as Turn[];
 const visibleTurns = (row: SupportTicket) => conversation(row).map(({ role, content, staff }) => ({ role, content, staff }));
@@ -38,6 +38,7 @@ export class SupportService {
       id: row.id, number: reference(row.id), subject: row.subject, category: row.category,
       state: row.status === 'visit_requested' ? job && job.status !== 'cancelled' ? job.status : 'awaiting_assignment' : row.status,
       fieldUnavailable, jobNumber: job?.jobNumber, rating: row.rating, createdAt: row.createdAt, updatedAt: row.updatedAt,
+      queueReason: job?.queueReason, technician: job?.technician, scheduledAt: job?.scheduledAt,
     };
   }
 
@@ -116,17 +117,36 @@ export class SupportService {
     }
     const saved = await this.db.supportTicket.updateMany({ where: { id, revision: row.revision }, data: { status: 'resolved', rating, revision: { increment: 1 } } });
     if (!saved.count) throw new ConflictException('This ticket changed. Refresh and try again');
+    if (rating && row.status === 'visit_requested') await this.field('rating', { ticketId: id, rating });
     return this.get(customerId, id);
   }
 
-  async queue() {
+  async reopen(customerId: number, id: number, reason: string) {
+    const row = await this.own(customerId, id);
+    if (row.category !== 'network') throw new BadRequestException('Only network visits can be reopened');
+    const jobs = await this.field('status', { ids: [id] });
+    if (!jobs?.[0] || !['completed', 'queued'].includes(jobs[0].status)) throw new ConflictException('Only completed visits can be reopened');
+    const messages: Turn[] = [...conversation(row), { role: 'user', content: 'Issue still unresolved: ' + reason }];
+    const saved = await this.db.supportTicket.updateMany({ where: { id, revision: row.revision }, data: { status: 'visit_requested', rating: null, messages, revision: { increment: 1 } } });
+    if (!saved.count) throw new ConflictException('This ticket changed. Refresh and try again');
+    const changed = await this.field('reopen', { ticketId: id, reason });
+    if (changed === null) throw new ConflictException('Your unresolved report was saved, but dispatch is unavailable. Try reopening the visit again.');
+    return this.get(customerId, id);
+  }
+
+  async queue(branchIds?: number[]) {
     const rows = await this.db.supportTicket.findMany({
+      where: branchIds ? { customer: { branchId: { in: branchIds } } } : {},
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 100, include: { customer: { select: { fullName: true, city: true, areaId: true } } } });
     return rows.map((row) => ({ ...this.show(row), status: row.status, customer: row.customer, customerId: row.customerId }));
   }
 
+  async dispatchQueue() {
+    return this.db.supportTicket.findMany({ where: { status: 'visit_requested', category: 'network' }, select: { id: true, status: true, category: true }, orderBy: { createdAt: 'asc' } });
+  }
+
   async fieldTicket(id: number) {
-    const row = await this.db.supportTicket.findUnique({ where: { id }, include: { customer: { select: { fullName: true, city: true, areaId: true, address: true } } } });
+    const row = await this.db.supportTicket.findUnique({ where: { id }, include: { customer: { select: { fullName: true, city: true, areaId: true, address: true, phone: true } } } });
     if (!row) throw new NotFoundException('Ticket not found');
     return { id, number: reference(id), subject: row.subject, category: row.category, status: row.status, customerId: row.customerId,
       customer: row.customer, messages: visibleTurns(row) };

@@ -30,6 +30,7 @@ export class ConnectionsController {
   @Post('submit') submit(@Body() body: any) { return this.service.submit(body); }
   @Post('list') list(@Body() scope: any) { return this.service.list(scope); }
   @Post('summary') summary(@Body() scope: any) { return this.service.summary(scope); }
+  @Post('installation-queue') installationQueue() { return this.service.installationQueue(); }
   @Post(':id/review') review(@Param('id') id: string, @Body() body: any) { return this.service.review(id, body); }
   @Post(':id/install') install(@Param('id') id: string, @Body() scope: any) { return this.service.install(id, scope); }
   @Post(':id/resend-setup') resendSetup(@Param('id') id: string, @Body() scope: any) { return this.service.resendSetup(id, scope); }

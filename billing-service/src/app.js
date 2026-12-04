@@ -70,7 +70,8 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
     service: 'billing-service',
-    onlineGatewayEnabled: stripeCheckoutEnabled,
+    onlineGatewayEnabled: stripeCheckoutEnabled || safepaySandboxEnabled,
+    safepayTestMode: safepaySandboxEnabled,
     collectionMethods: ['cash', 'bank_transfer', 'cheque'],
     timezone: process.env.APP_TIMEZONE || 'Asia/Karachi',
   });

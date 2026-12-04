@@ -46,7 +46,7 @@ function CoverageForm({ location, area, onClose }) {
     <h3>{area ? 'Edit coverage area' : 'Add coverage area'}</h3>
     <label>Area name<input required minLength={2} maxLength={100} value={form.name} onChange={(event) => update('name', event.target.value)}/></label>
     <p className="muted">Set the centre on the map, or enter its coordinates. The radius defines where customers can apply.</p>
-    {centre && <CoverageMap center={centre} radiusMeters={Number(form.radius)} pin={pin} circleAtPin label="Set the coverage centre"
+    {centre && <CoverageMap center={centre} radiusMeters={Number(form.radius)} pin={pin} circleAtPin searchCity={location.city} label="Set the coverage centre"
       onChange={(point) => setForm((previous) => ({ ...previous, latitude: point.latitude, longitude: point.longitude }))}/>}
     <div className="form-grid">
       <label>Centre latitude<input type="number" required min="-90" max="90" step="any" value={form.latitude} onChange={(event) => update('latitude', event.target.value)}/></label>

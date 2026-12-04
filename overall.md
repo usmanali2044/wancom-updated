@@ -52,7 +52,7 @@ Each backend owns its MySQL schema. Cross-service operations use internal HTTP A
 2. Admin creates or selects a location under **Locations** and saves an open coverage area with a centre pin and radius. Saving the first area creates the location's WANCOM branch.
 3. The customer opens `/apply`, picks the area and package, then submits their contact information, CNIC, installation address and pin. The server checks availability, the pin, field formats and duplicate submissions. The customer receives a reference and the service attempts a receipt email.
 4. Admin reviews the request in **Connection Requests**. Admin can assign a manager later from **Managers**. The manager can see existing requests for the assigned branch. Dealer accounts and dealer areas have their own operational scope.
-5. Approval creates a suspended customer. Staff record installation, provision PPPoE and issue the first invoice. Marking installation complete sends the app username and a one-time, 24-hour password setup link when mail and the public portal URL are configured. Staff can resend for installed customers who still need to set a password. The app's recovery flow remains available.
+5. Approval creates a suspended customer. Staff record installation and issue the first invoice. Marking installation complete sends the app username and a one-time, 24-hour password setup link when mail and the public portal URL are configured. The setup page posts through its own origin's `/api` proxy, including during USB phone testing. Staff can resend for installed customers who still need to set a password. PPPoE settings are managed separately from the customer record and do not block onboarding. The app's recovery flow remains available.
 6. Full settlement of the first invoice activates service. A local staff collection can exercise the flow. Configured Stripe test checkout uses a signed webhook to confirm payment. The `wancom://payments/return` link brings the subscriber back to Android to refresh invoice status.
 
 Key code: [Public and staff connection routes](admin-service/src/modules/connections/connections.routes.js), [coverage settings](admin-service/src/modules/locations/location.routes.js), [request lifecycle](customer-service/src/connections/connections.service.ts), [payment logic](billing-service/src/modules/payments/payments.service.js).
@@ -212,7 +212,7 @@ npm --prefix admin-portal run build
 | 6.11 Abnormal peak detection | The application has network accounting and usage data. A trained live peak detection and alerts pipeline is still outstanding. |
 | CDN research | Location classification and cache-planning experiments are separate research prototypes. The portal has no production CDN placement or verified savings estimates. |
 
-To verify direct signup, create an area with a test pin, reject an outside pin and a duplicate, then approve the valid request. Confirm the manager can see only their branch. Record installation and provision PPPoE, then check access before and after full first-invoice settlement. The local end-to-end run exercised this with a cash collection and the RADIUS authorization API.
+To verify direct signup, create an area with a test pin, reject an outside pin and a duplicate, then approve the valid request. Confirm the manager can see only their branch. Record installation, issue the upfront invoice, and check customer activation before and after full settlement. PPPoE provisioning is separate: configure it from the customer record when testing actual RADIUS network access.
 
 ## 6. Continuing development
 

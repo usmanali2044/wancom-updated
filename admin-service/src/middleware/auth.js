@@ -28,9 +28,13 @@ export async function authenticate(req, res, next) {
       cities: staffCities(staff),
       locations: staff.locations.map((x) => x.location),
       permissions: staff.permissions,
+      mustChangePassword: staff.mustChangePassword,
     };
     if (!hasStaffScope(staff)) {
       return res.status(403).json({ message: 'Account requires an active scope assignment' });
+    }
+    if (staff.mustChangePassword && !['/change-password', '/me', '/auth/change-password', '/auth/me'].includes(req.path)) {
+      return res.status(403).json({ message: 'Change your temporary password before using the portal', mustChangePassword: true });
     }
     next();
   } catch (error) {
@@ -78,7 +82,7 @@ const DEFAULT_PERMISSIONS = {
   audit: { read: ['super_admin', 'admin'] },
   system_config: { read: ['super_admin'], update: ['super_admin'] },
   noc: { read: ['super_admin', 'admin', 'noc'], manage: ['super_admin', 'admin', 'noc'] },
-  technician_jobs: { read: ['super_admin', 'admin', 'noc', 'support', 'technician'], manage: ['super_admin', 'admin', 'noc', 'support'] },
+  technician_jobs: { read: ['super_admin', 'admin', 'manager', 'technician'], manage: ['super_admin', 'admin', 'manager'] },
 };
 
 export function hasPermission(user, resource, action) {

@@ -4,12 +4,14 @@ import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
 import { customerService } from '../../integrations/customer-service.client.js';
 import { requirePermission, scopedCities, scopedDealerIds, scopedBranchIds } from '../../middleware/auth.js';
+import { isWancomOperator, resolveWancomAssignment, wancomOnboardingOptions, wancomCustomerAssignment } from './wancom-onboarding.js';
 
 export const customerRouter = Router();
 const allowedCity = (user, city) => user.role !== 'manager' || user.cities.includes(city);
 
 async function fetchScoped(req, id) {
   const { data } = await customerService.get(`/customers/${id}`);
+  if (isWancomOperator(req.user) && data.dealerId != null) throw Object.assign(new Error('Dealer-managed customers are handled in the dealer portal'), { status: 403 });
   if (!allowedCity(req.user, data.city)) { const error = new Error('Customer is outside your assigned locations'); error.status = 403; throw error; }
   const branchIds = scopedBranchIds(req.user);
   if (req.user.role === 'manager' && (!branchIds.length || !branchIds.includes(Number(data.branchId)))) { const error = new Error('Customer is outside your assigned branch'); error.status = 403; throw error; }
@@ -78,7 +80,7 @@ customerRouter.get('/', requirePermission('customers', 'read'), asyncHandler(asy
   const cities = scopedCities(req.user);
   const dealerIds = scopedDealerIds(req.user);
   const branchIds = scopedBranchIds(req.user);
-  const params = { ...req.query, cities: cities.length ? cities.join(',') : req.query.cities, dealerIds: dealerIds.length ? dealerIds.join(',') : undefined, branchIds: branchIds.length ? branchIds.join(',') : undefined };
+  const params = { ...req.query, ownership: isWancomOperator(req.user) ? 'wancom' : undefined, cities: cities.length ? cities.join(',') : req.query.cities, dealerIds: dealerIds.length ? dealerIds.join(',') : undefined, branchIds: branchIds.length ? branchIds.join(',') : undefined };
   res.json((await customerService.get('/customers', { params })).data);
 }));
 
@@ -86,6 +88,10 @@ customerRouter.get('/packages', requirePermission('customers', 'read'), asyncHan
 
 /** Packages + managers + dealer/area tree for the New Customer form. */
 customerRouter.get('/onboarding-options', requirePermission('customers', 'create'), asyncHandler(async (req, res) => {
+  if (isWancomOperator(req.user)) {
+    const { data } = await customerService.get('/packages');
+    return res.json(await wancomOnboardingOptions(prisma, data || []));
+  }
   const [packagesRes, managers, dealers] = await Promise.all([
     customerService.get('/packages'),
     prisma.staffUser.findMany({
@@ -146,7 +152,10 @@ customerRouter.get('/onboarding-options', requirePermission('customers', 'create
   });
 }));
 
-customerRouter.get('/:id', requirePermission('customers', 'read'), asyncHandler(async (req, res) => res.json(await fetchScoped(req, req.params.id))));
+customerRouter.get('/:id', requirePermission('customers', 'read'), asyncHandler(async (req, res) => {
+  const customer = await fetchScoped(req, req.params.id);
+  res.json(customer.dealerId == null ? { ...customer, assignment: await wancomCustomerAssignment(customer, prisma) } : customer);
+}));
 
 customerRouter.post('/', requirePermission('customers', 'create'), asyncHandler(async (req, res) => {
   const dealerIds = scopedDealerIds(req.user);
@@ -168,7 +177,7 @@ customerRouter.post('/', requirePermission('customers', 'create'), asyncHandler(
     }
   }
 
-  const body = await resolveManagerAssignment(req.body);
+  const body = isWancomOperator(req.user) ? await resolveWancomAssignment(req.body, prisma) : await resolveManagerAssignment(req.body);
   if (dealerIds.length && body.dealerId && !dealerIds.includes(Number(body.dealerId))) {
     const error = new Error('Selected dealer is outside your scope');
     error.status = 403;
@@ -192,6 +201,7 @@ customerRouter.post('/', requirePermission('customers', 'create'), asyncHandler(
 }));
 
 customerRouter.patch('/:id', requirePermission('customers', 'update'), asyncHandler(async (req, res) => {
+  if (isWancomOperator(req.user) && req.body.dealerId != null) return res.status(400).json({ message: 'WANCOM customers cannot be moved into a dealer account from this portal' });
   await fetchScoped(req, req.params.id); const response = await customerService.patch(`/customers/${req.params.id}`, { ...req.body, actorId: req.user.id }); const { cnic, ...detail } = req.body; await audit(req, 'customer.updated', 'customer', req.params.id, { ...detail, ...(cnic !== undefined ? { cnicChanged: true } : {}) }); res.json(response.data);
 }));
 customerRouter.patch('/:id/status', requirePermission('customers', 'status'), asyncHandler(async (req, res) => {

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
+import rateLimit from 'express-rate-limit';
+import { searchLocations } from './location-search.js';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
@@ -19,6 +21,12 @@ const coverageInput = z.object({
   coverageRadiusMeters: z.number().int().min(50).max(20000),
   isActive: z.boolean(),
 });
+
+locationRouter.get('/search', manage, rateLimit({ windowMs: 60_000, limit: 30,
+  message: { message: 'Too many location searches. Please try again shortly.' } }), asyncHandler(async (req, res) => {
+  const input = z.object({ q: z.string().trim().min(3).max(160), city }).parse(req.query);
+  res.json({ results: await searchLocations(input.q, input.city) });
+}));
 
 locationRouter.get('/', read, asyncHandler(async (_req, res) => {
   res.json(await prisma.location.findMany({

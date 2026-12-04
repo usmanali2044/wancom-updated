@@ -179,6 +179,7 @@ export class InternalAdminService {
     const where: Prisma.CustomerWhereInput = {};
     if (query.cities?.length) where.city = { in: query.cities };
     if (query.dealerIds?.length) where.dealerId = { in: query.dealerIds };
+    if (query.ownership === 'wancom') where.dealerId = null;
     if (query.branchIds?.length) where.branchId = { in: query.branchIds };
     if (['active', 'expired', 'suspended'].includes(query.status)) where.status = query.status;
     const packageId = Number(query.packageId);
@@ -254,7 +255,6 @@ export class InternalAdminService {
     this.require(body.phone, 'phone');
     this.require(body.email, 'email');
     this.require(body.packageId, 'packageId');
-    this.require(body.dealerId, 'dealerId');
     this.require(body.branchId, 'branchId');
     this.require(body.areaId, 'areaId');
     if (String(body.password).length < 6) throw new BadRequestException('Password must be at least 6 characters');
@@ -263,11 +263,11 @@ export class InternalAdminService {
     const phone = requirePhone(body.phone, true);
     if (!['Islamabad', 'Karachi', 'Rawalpindi'].includes(body.city)) throw new BadRequestException('City must be Islamabad, Karachi or Rawalpindi');
 
-    const dealerId = Number(body.dealerId);
+    const dealerId = body.dealerId == null ? null : Number(body.dealerId);
     const branchId = Number(body.branchId);
     const areaId = Number(body.areaId);
-    if (![dealerId, branchId, areaId].every((value) => Number.isSafeInteger(value) && value > 0)) {
-      throw new BadRequestException('Dealer, branch, and area IDs must be positive integers');
+    if (![branchId, areaId].every((value) => Number.isSafeInteger(value) && value > 0) || (dealerId !== null && (!Number.isSafeInteger(dealerId) || dealerId <= 0))) {
+      throw new BadRequestException('Branch and area IDs must be positive integers; a dealer ID is only used for dealer-managed customers');
     }
     const status = this.status(body.status);
     const passwordHash = await bcrypt.hash(body.password, 10);

@@ -478,7 +478,7 @@
 .request-status[data-status="active"] { background: var(--accent-soft); color: var(--teal); }
 .request-status[data-status="submitted"] { color: #825217; background: #fff1db; }
 .request-status[data-status="rejected"] { color: #a13f30; background: #fce9e4; }
-.request-timeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 17px 0; list-style: none; }
+.request-timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 17px 0; list-style: none; }
 .request-timeline li { display: flex; align-items: flex-start; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); font-size: 12px; }
 .request-step-icon { display: inline-flex; margin-top: 1px; }
 .request-timeline li[data-stage="current"] { border-color: var(--focus); color: var(--teal); font-weight: 750; }

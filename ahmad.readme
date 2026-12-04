@@ -1,0 +1,179 @@
+# WANCOM FYP — Current handover for Ahmad
+
+Updated: 5 December 2026
+Repository: https://github.com/usmanali2044/wancom-updated
+
+This repository contains the active FYP project only. FYP-old is not included.
+The current development focus is Admin/SuperAdmin → branch Manager → Technician → Customer.
+Legacy dealer modules remain in the source, but they are separate from the direct WANCOM customer workflow.
+
+## Services and portals
+
+- admin-portal: React/Vite staff portal and public connection application pages, port 5173.
+- admin-service: staff, coverage, technician operations and automatic dispatch, port 3001.
+- customer-service: customers, connection applications, password setup and support chatbot/tickets, port 3000.
+- billing-service: invoices, payment records and SafePay sandbox integration, port 3002.
+- customer-app: Expo/React Native customer Android application; Metro uses port 8081.
+- sentiment-service: Python sentiment service, port 8000. This is separate from the hosted chatbot LLM.
+
+## What has been completed
+
+### Staff and access
+
+- Managers have exactly one branch and one location. Manager disable/enable preserves scope; disabling revokes sessions.
+- Staff directory filters include Managers and Technicians.
+- Admin/SuperAdmin registers technicians with name, CNIC, phone, address, emergency contact, joining date, photo, branch, reporting manager, skills and coverage sectors.
+- CNIC formats while typing; photo preview and filename appear before submission. Successful registration shows a tick confirmation and opens the saved record.
+- Employee ID, username and a random temporary password are generated. Credentials are emailed automatically, using the same initial-access approach as managers.
+- Technician temporary passwords expire after 48 hours and require a first-login password change. Only hashes are stored.
+- Pending initial access can be resent from Technician jobs → Email access or Full employment record. After setup, technicians use Forgot password themselves; reset links expire after 30 minutes and are single-use.
+- Full employment records have a responsive layout with wrapping values and separate photo/action areas.
+
+### Job ownership and permissions
+
+- Admin/SuperAdmin can view jobs, progress, notes, tickets, reports and history. Job creation, reassignment, cancellation, ticket replies and technician progress updates are blocked for these roles in the API as well as the UI.
+- The owning branch manager manages visits, communicates with technicians, reviews leave and approves completed installations.
+- Assigned technicians start/resume work, report blockers and submit completion with work notes and optional evidence.
+- Installed equipment is recorded only on installation jobs.
+- Manager cancellation requires a reason saved with actor/time in activity history. Cancelling a visit does not resolve the customer's complaint; another visit can be requested or arranged.
+- Staff registration, credential delivery, branch/coverage configuration and profile ownership transfers remain administrative responsibilities.
+
+### Automatic assignment
+
+- Skills are Installation and Repair/Maintenance; a technician can have either or both.
+- Approved connection applications create installation work. Network complaints requesting a visit create repair work.
+- Assignment is automatic; it does not wait for manager approval.
+- Eligibility checks active employment, branch, service area, skill, availability and approved leave.
+- Suitable technicians are ranked by workload, then technician ID for ties.
+- There is no daily task cap and no 9am–3pm restriction.
+- Branch working days and holidays still apply in Pakistan time. Default working days are Monday–Saturday.
+- Unassignable work stays in a persistent queue with a reason; retries occur every minute and after relevant operational changes.
+- A technician may have multiple assigned visits but only one visit in progress at a time.
+- Managers can reassign within branch eligibility rules with a recorded reason.
+
+### Installation and customer onboarding
+
+- Application approval → automatic installation assignment → technician starts → submits notes/equipment/evidence → owning branch manager reviews.
+- Manager approves installation or returns it for follow-up. Interrupted approvals support safe retries.
+- Approved installation records completion and preserves the customer welcome/password-setup email flow.
+- PPPoE configuration is no longer an installation or upfront-invoice prerequisite.
+- Direct WANCOM customer creation selects city → manager → coverage area and derives branch scope. Dealer/NAS/framed IP/ONU selection is removed from this direct onboarding flow.
+- Dealer-owned records remain separate; legacy network integration source has not been deleted.
+- Coverage selection includes location search to help find places on the Leaflet map.
+
+### Customer support and model
+
+- Customers use Support → Start support chat to create numbered tickets in English or Roman Urdu, continue conversations, request network visits, track technicians and view progress.
+- Categories include network, billing and general queries. Billing/general questions stay with support rather than creating repair work automatically.
+- Customers can confirm resolution, optionally rate support and reopen an unresolved network issue.
+- Hosted model: askarikzm/university_llm-gguf, using the configured Hugging Face llama.cpp-compatible chat-completions endpoint.
+- Customer Service owns TRIAGE_ENDPOINT_URL, TRIAGE_MODEL and optional TRIAGE_HF_TOKEN. Keep endpoint credentials server-side.
+- The model is called for customer chatbot triage, not for assignment retries, leave, messages, reports or billing.
+- The application selects technicians from operational records; the LLM does not choose or authorize staff operations.
+- Basic fallback intake is available if inference is unavailable. A chatbot reply alone is not proof that live inference ran; check endpoint metrics/logs.
+- The model can be paused for development that does not require live chatbot responses. Hosting/cold-start settings are controlled in Hugging Face.
+
+### Leave, communication and reports
+
+- Technicians request full-day leave with dates and a detailed reason. Their reporting manager approves/rejects with a response.
+- Approved leave blocks assignments on those dates and returns affected unfinished work to the queue; pending leave does not block assignment.
+- Private manager–technician messages support optional job references, image attachments and read indicators. Admins cannot join that conversation.
+- Workspace notification counts show assigned visits, installation reviews, leave requests and unread messages. Native Android push notifications are not configured.
+- Rolling 7-day/30-day reports cover work counts, installation/repair split, blockers, overdue/reopened work, work duration, ratings and activity events.
+- Assignment totals reflect current ownership; use events to investigate historical reassignments.
+- Only the reporting branch manager can terminate a technician, with a reason and effective date. Access is revoked when effective, unfinished work is queued and history is retained.
+
+## SafePay: current payment status
+
+- The current customer payment integration is SafePay SANDBOX / Test Mode.
+- Customer-owned unpaid invoices can open hosted test checkout from the Android bill payment flow.
+- Billing Service verifies the payment with the provider before settlement; browser return parameters alone do not mark an invoice paid.
+- Sandbox configuration applies to customer-owned unpaid invoices; an optional legacy invoice-ID restriction can still be configured.
+- This is not a live-money deployment. Sandbox checkout is disabled in production.
+- Older Stripe/test lab code may remain in the repository; it does not mean live Stripe or live SafePay is enabled.
+- Sandbox keys stay in private local billing-service/.env, never in GitHub or the mobile app.
+
+## Email: Namecheap Private Email
+
+- Sender/mailbox: support@wancom.online.
+- SMTP host: mail.privateemail.com; port: 465; encrypted SMTP.
+- Admin, Customer and Billing services use the support mailbox in the current local setup.
+- Styled manager/technician welcome emails include their initial login details. Customer setup and password recovery use links.
+- Configure MAIL_HOST, MAIL_PORT, MAIL_USER, MAIL_PASS and MAIL_FROM in each service's private environment.
+- Set STAFF_PORTAL_URL and PASSWORD_SETUP_PUBLIC_URL to the correct portal origin. localhost links are for testing on this Mac/forwarded Android device; other computers need a reachable hostname.
+- No mailbox password, staff password, API token or encryption key is included in this handover.
+
+## Running the project
+
+On Usman's already configured Mac, Terminal 1:
+
+    cd /Users/usmanali/Desktop/projectisp/FYP
+    bash scripts/start-local.sh
+
+Open http://localhost:5173/login. The script uses the prepared local MySQL data directory under tmp/mysql on port 3336.
+That database directory is intentionally excluded from GitHub. The launcher is specific to this Mac's setup, not a fresh-clone installer.
+
+For Android, Terminal 2:
+
+    export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+    export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+    cd /Users/usmanali/Desktop/projectisp/FYP/customer-app
+    adb devices
+    adb reverse tcp:3000 tcp:3000
+    adb reverse tcp:3002 tcp:3002
+    adb reverse tcp:5173 tcp:5173
+    adb reverse tcp:8081 tcp:8081
+    npm run android
+
+The Android app uses customer accounts. Managers, technicians and SuperAdmin use the web staff portal.
+See RUN-LOCAL.md for subsequent runs and device troubleshooting.
+
+## Fresh clone on Ahmad's machine
+
+1. Install Node/npm, MySQL, Python and Android Studio/JDK 17 as required by the relevant services. Review each service README for platform setup.
+2. Run npm ci separately in admin-portal, admin-service, customer-service, billing-service and customer-app. Set up sentiment-service's Python environment/dependencies using its README.
+3. Copy available .env.example files to private .env files and configure local values. Use the same INTERNAL_SERVICE_SECRET across cooperating services, valid database URLs and private JWT/encryption keys.
+4. Prepare the three databases (isp_admin, isp_customer, isp_billing). Review the Prisma schemas/migrations and docs/technician-support.md. Restore existing test data privately if required; no customer database is published.
+5. Generate Prisma clients for the three Node backend services. Apply reviewed schema updates to the correct database. Do not reset/reseed an existing database to upgrade it.
+6. For an empty Admin database, set SUPER_ADMIN_EMAIL and a private SUPER_ADMIN_PASSWORD of at least 16 characters, then run the Admin seed command. Existing staff databases skip bootstrap. Existing account passwords are not distributed in GitHub.
+7. Start services using their package scripts, adapting ports/hosts to your machine. The root Mac launcher requires its prepared database and local binaries.
+8. Build/run the portal and Android development app. Reapply adb reverse after reconnecting the device. Configure reachable URLs when using a different computer or physical device.
+9. Configure private email/SafePay/model credentials only if testing those integrations. Keep the original CNIC encryption key when restoring encrypted records.
+
+GitHub excludes .env files, local MySQL data/backups, dependencies, build outputs, signing keys and private exports. Sharing source does not transfer Usman's local accounts or test records.
+
+## Suggested manual test order
+
+1. Verify branch/coverage and create one manager.
+2. Register an installation technician and a repair technician; verify email, photo, records and first-login password change.
+3. Submit/approve a connection application; follow automatic installation assignment, technician submission and manager approval.
+4. Verify customer setup email, password setup and Android sign-in.
+5. Issue the upfront invoice and test SafePay sandbox checkout/payment status.
+6. Send a chatbot complaint, request a visit and track repair assignment, progress, completion and customer confirmation/rating.
+7. Test no eligible technician, availability changes, skill/area mismatch, branch closure and queue retry.
+8. Test manager reassignment/cancellation with reasons and verify the complaint remains open after cancellation.
+9. Test leave approval, private messages, reports and cross-branch access restrictions.
+10. Test termination last with a disposable technician; retain real testing accounts.
+
+## Verification and remaining testing
+
+- Portal production build passed.
+- Admin automated suite passed: 44 tests; the database integration test is skipped unless explicitly enabled.
+- The separate isolated local workforce integration test passed, including role/branch restrictions, cancellation reasons, assignment, leave, chat and employment history. It removes its own fixtures.
+- Customer Service suite passed: 28 tests, including cancelled-visit complaint retention.
+- The admin job page was checked in the browser to confirm job actions are absent for SuperAdmin. Technician record layout was checked at desktop/mobile widths.
+- These checks do not replace full physical Android, live model, email delivery and sandbox payment testing after cloning/configuration changes. Use provider logs to verify live integrations.
+
+Useful commands from the project root:
+
+    npm --prefix admin-service test
+    npm --prefix customer-service test -- --runInBand
+    npm --prefix admin-portal run build
+
+Optional local database integration (isolated fixtures, test email disabled):
+
+    cd admin-service
+    WORKFORCE_DB_TEST=true node --test tests/technician-workflow.integration.test.js
+
+For detailed technician rules, see docs/technician-support.md. Earlier handover documents may describe superseded dealer, task-cap or assignment-window behaviour; this handover describes the current intended direct WANCOM workflow.

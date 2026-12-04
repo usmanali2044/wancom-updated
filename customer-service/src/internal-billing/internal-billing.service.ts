@@ -59,8 +59,7 @@ export class InternalBillingService {
     if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new BadRequestException('Invalid invoice');
     const bound = await this.prisma.connectionRequest.updateMany({
       where: { customerId, status: 'approved', installedAt: { not: null },
-        OR: [{ initialInvoiceId: null }, { initialInvoiceId: invoiceId }],
-        customer: { radiusProfile: { isNot: null } } },
+        OR: [{ initialInvoiceId: null }, { initialInvoiceId: invoiceId }] },
       data: { initialInvoiceId: invoiceId },
     });
     if (!bound.count) throw new ConflictException('The initial invoice cannot be registered for this connection');
@@ -112,9 +111,8 @@ export class InternalBillingService {
 
       const connection = before.connectionRequest;
       const firstActivation = connection && !connection.activatedAt;
-      if (firstActivation && (!invoiceId || invoiceId !== connection.initialInvoiceId || !connection.installedAt ||
-          !before.radiusProfile || !before.package?.isActive)) {
-        throw new ConflictException('Activation requires installation, PPPoE provisioning, and full payment of the initial invoice');
+      if (firstActivation && (!invoiceId || invoiceId !== connection.initialInvoiceId || !connection.installedAt || !before.package?.isActive)) {
+        throw new ConflictException('Activation requires installation and full payment of the initial invoice for an active package');
       }
 
       const now = new Date();
@@ -183,7 +181,7 @@ export class InternalBillingService {
         monthlyPricePkr: Number(addon.addonType?.pricePkr || 0),
       })),
       isExistingSubscriber: !pending,
-      connectionReadyForInvoice: Boolean(pending && connection.installedAt && row.radiusProfile && row.package?.isActive),
+      connectionReadyForInvoice: Boolean(pending && connection.installedAt && row.package?.isActive),
       initialInvoiceId: connection?.initialInvoiceId ?? null,
     };
   }

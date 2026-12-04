@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, mbps, signOut, statusHint, statusLabel } from './lib/api';
 import { refreshBilling } from './lib/billing';
+import { checkoutProvider } from './lib/checkout-options';
 import type { PackageInfo } from './store/auth';
 import { useUi } from './store/ui';
 import { Theme } from './theme';
@@ -683,13 +684,17 @@ export function BillScreen({ t }: { t: Theme }) {
   const capabilities = useQuery({
     queryKey: ['checkout-capabilities'],
     queryFn: async () => (await api.get('/api/customer/me/checkout-capabilities')).data,
+    refetchOnMount: 'always',
+    refetchInterval: 10000,
   });
   const checkout = useMutation({
     mutationFn: async (payInvoiceId: number) => {
       if (checkoutKey.current?.invoiceId !== payInvoiceId) {
         checkoutKey.current = { invoiceId: payInvoiceId, key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}` };
       }
-      const safepay = capabilities.data?.safepayInvoiceId === payInvoiceId;
+      const provider = checkoutProvider(capabilities.data, payInvoiceId);
+      if (!provider) throw new Error('Online payment options are unavailable. Refresh and try again.');
+      const safepay = provider === 'safepay';
       const { data } = safepay
         ? await api.post('/api/customer/me/safepay-checkout', { invoiceId: payInvoiceId })
         : await api.post('/api/customer/me/stripe-checkout', { invoiceId: payInvoiceId, idempotencyKey: checkoutKey.current.key });
@@ -733,13 +738,13 @@ export function BillScreen({ t }: { t: Theme }) {
   const verification = useQuery({
     queryKey: ['checkout-invoice', invoiceId],
     queryFn: async () => {
-      if (capabilities.data?.safepayInvoiceId === invoiceId) {
+      if (checkoutProvider(capabilities.data, invoiceId) === 'safepay') {
         const { data } = await api.post('/api/customer/me/safepay-verify', { invoiceId });
         if (data.paid) void queryClient.invalidateQueries({ queryKey: ['bill'] });
       }
       return (await api.get(`/api/customer/me/invoices/${invoiceId}`)).data;
     },
-    enabled: invoiceId != null,
+    enabled: invoiceId != null && capabilities.isSuccess,
     refetchInterval: ({ state }) => Date.now() < billingRefreshUntil && state.data?.status !== 'paid' ? 2000 : false,
   });
 
@@ -747,8 +752,9 @@ export function BillScreen({ t }: { t: Theme }) {
   const openInvoice = b?.openInvoice || (invoices.data?.items || []).find((i: any) => ['issued', 'partial', 'overdue'].includes(i.status));
   const hasConfirmedBill = b?.estimate === false;
   const payable = hasConfirmedBill ? b.payablePkr : null;
-  const safepayDemo = openInvoice?.id != null && capabilities.data?.safepayInvoiceId === openInvoice.id;
-  const canPay = openInvoice?.id && Number(openInvoice.balanceDue) > 0 && (safepayDemo || capabilities.data?.stripeTestMode);
+  const provider = checkoutProvider(capabilities.data, openInvoice?.id);
+  const safepayDemo = provider === 'safepay';
+  const canPay = openInvoice?.id && Number(openInvoice.balanceDue) > 0 && provider != null && !capabilities.isError;
   let paymentState: { title: string; detail: string; tone: string } | null = null;
 
   if (checkoutReturn) {
@@ -790,7 +796,11 @@ export function BillScreen({ t }: { t: Theme }) {
             <Btn t={t} label={safepayDemo ? 'Pay with Safepay (Test Mode)' : 'Open Stripe test checkout'} loading={checkout.isPending}
               disabled={invoiceId === openInvoice.id && checkingPayment && checkoutReturn?.outcome !== 'cancelled'}
               onPress={() => checkout.mutate(openInvoice.id)} />
-          </View> : !capabilities.isPending ? <Text style={{ color: t.muted, marginTop: 10 }}>Contact your WANCOM branch for payment options.</Text> : null}
+          </View> : capabilities.isError ? <View style={{ marginTop: 10 }}>
+            <Text style={{ color: t.muted }}>Payment options could not be loaded. Please try again.</Text>
+            <Btn t={t} kind="ghost" label="Retry payment options" onPress={() => { void capabilities.refetch(); }}/>
+          </View> : !capabilities.isPending ? <Text style={{ color: t.muted, marginTop: 10 }}>Contact your WANCOM branch for payment options.</Text>
+            : <Text style={{ color: t.muted, marginTop: 10 }}>Loading payment options…</Text>}
         </> : hasConfirmedBill && payable === 0 ? <Text style={{ color: t.muted }}>No open balance.</Text> : null}
       </Card>
 

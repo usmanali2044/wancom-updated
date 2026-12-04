@@ -38,6 +38,6 @@ export function CnicInput({ value, onChange, ...props }) {
   }
 
   return <input {...props} ref={input} type="text" inputMode="numeric" autoComplete="off"
-    placeholder="32203-2864911-0" pattern="[0-9]{5}-[0-9]{7}-[0-9]" title="Enter 13 digits"
+    placeholder="12345-1234567-1" pattern="[0-9]{5}-[0-9]{7}-[0-9]" title="Enter 13 digits"
     value={value} onChange={update}/>;
 }

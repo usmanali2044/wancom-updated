@@ -7,9 +7,11 @@ import { PageHeader } from '../components/PageHeader.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { useAuthStore } from '../stores/authStore.js';
 import './field-workspace.css';
+import { Attachments, ImageUpload, TechnicianRecord, LeavePanel, ManagerChat, PerformancePanel, BranchCalendar } from './WorkforcePanels.jsx';
+import { RegisterTechnician, TechnicianAccessPanel } from './TechnicianRegistration.jsx';
 
 const base = '/technician-jobs';
-const jobTypes = ['installation', 'maintenance', 'repair'];
+const jobTypes = ['installation', 'repair'];
 const dayFormat = new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' });
 const pakistanDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'Asia/Karachi' });
 const category = { network: 'Network issue', billing: 'Billing and pricing', general: 'General service query' };
@@ -18,54 +20,73 @@ const sameDay = (value) => value && pakistanDate.format(new Date(value)) === pak
 const failure = (error) => error?.response?.data?.message || 'Could not save this change. Try again.';
 const get = async (path, params) => (await api.get(base + path, { params })).data;
 
-function JobCard({ job, fieldOnly, onUpdate, busy }) {
-  const [note, setNote] = useState('');
+function JobCard({ job, fieldOnly, onUpdate, busy, people = [], onSaved }) {
+  const current = useAuthStore((s) => s.staff);
+  const canManageJob = current.role === 'manager';
+  const canRecordWork = current.role === 'technician';
+  const [cancelReason, setCancelReason] = useState('');
+  const [note, setNote] = useState(''); const [equipment, setEquipment] = useState(''); const [evidence, setEvidence] = useState([]);
+  const [selected, setSelected] = useState(''); const [reason, setReason] = useState('');
+  const action = useMutation({ mutationFn: ({ path, data }) => api.post(base + '/' + job.id + path, data), onSuccess: onSaved });
   return <article className="panel field-job">
-    <header><div><span className="field-reference">{job.jobNumber}</span><h2>{job.jobType}</h2></div><StatusBadge value={job.status}/></header>
-    <p>{job.description || 'Subscriber field visit'}</p>
-    <dl>
-      {!fieldOnly && <><dt>Assigned to</dt><dd>{job.technician?.staff.name || '—'}</dd></>}
-      <dt>Customer</dt><dd>#{job.customerId}</dd>
-      <dt>{job.supportTicketId ? 'Assigned on' : 'Scheduled visit'}</dt><dd>{jobDate(job.scheduledAt)}</dd>
-      {job.address || job.city ? <><dt>Location</dt><dd>{[job.address, job.city].filter(Boolean).join(', ')}</dd></> : null}
+    <header><div><span className="field-reference">{job.jobNumber}</span><h2>{job.jobType === 'repair' ? 'Repair / maintenance' : job.jobType}</h2></div><StatusBadge value={job.status}/></header>
+    <p>{job.description || 'Subscriber field visit'}</p><dl>
+      {!fieldOnly && <><dt>Assigned to</dt><dd>{job.technician?.staff.name || 'Waiting for technician'}</dd></>}
+      <dt>Customer</dt><dd>{job.customerName || '#' + job.customerId}</dd>
+      {job.customerPhone && <><dt>Contact</dt><dd><a href={'tel:' + job.customerPhone}>{job.customerPhone}</a></dd></>}
+      <dt>Assigned / visit time</dt><dd>{jobDate(job.scheduledAt)}</dd>
+      <dt>Location</dt><dd>{[job.address, job.city].filter(Boolean).join(', ') || '—'}{job.latitude != null && <a href={'https://www.openstreetmap.org/?mlat=' + job.latitude + '&mlon=' + job.longitude + '#map=17/' + job.latitude + '/' + job.longitude} target="_blank" rel="noreferrer"> Open map pin</a>}</dd>
+      {job.queueReason && <><dt>Waiting reason</dt><dd>{job.queueReason}</dd></>}
+      {job.assignmentReason && <><dt>Assignment</dt><dd>{job.assignmentReason}</dd></>}
+      {job.blocker && <><dt>Blocker</dt><dd>{job.blocker}</dd></>}
       {job.startedAt && <><dt>Started</dt><dd>{jobDate(job.startedAt)}</dd></>}
-      {job.completedAt && <><dt>Completed</dt><dd>{jobDate(job.completedAt)}</dd></>}
+      {job.completedAt && <><dt>Submitted</dt><dd>{jobDate(job.completedAt)}</dd></>}
       {job.completionNote && <><dt>Completion notes</dt><dd>{job.completionNote}</dd></>}
-    </dl>
-    {job.status === 'in_progress' && <label>Completion notes<textarea value={note} maxLength={1500} onChange={(event) => setNote(event.target.value)}/></label>}
+      {job.equipment && <><dt>Equipment</dt><dd>{job.equipment}</dd></>}
+    </dl><Attachments rows={job.evidence}/>
+    {canRecordWork && job.status === 'in_progress' && <><label>Work notes / blocker<textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)}/></label>{job.jobType === 'installation' && <label>Installed equipment<textarea value={equipment} maxLength={1500} onChange={(e) => setEquipment(e.target.value)}/></label>}<ImageUpload multiple onChange={setEvidence}/></>}
     <div className="field-actions">
-      {job.status === 'scheduled' && <button className="primary" disabled={busy} onClick={() => onUpdate(job.id, 'in_progress')}>Start job</button>}
-      {job.status === 'in_progress' && <button className="primary" disabled={busy} onClick={() => onUpdate(job.id, 'completed', note)}>Complete job</button>}
-      {!fieldOnly && ['scheduled', 'in_progress'].includes(job.status) &&
-        <button className="ghost" disabled={busy} onClick={() => onUpdate(job.id, 'cancelled')}>Cancel job</button>}
+      {canRecordWork && ['scheduled', 'blocked'].includes(job.status) && <button className="primary" disabled={busy} onClick={() => onUpdate(job.id, 'in_progress')}>{job.status === 'blocked' ? 'Resume job' : 'Start job'}</button>}
+      {canRecordWork && job.status === 'in_progress' && <><button className="primary" disabled={busy || !note.trim()} onClick={() => onUpdate(job.id, 'completed', note, { ...(job.jobType === 'installation' ? { equipment } : {}), evidence })}>{job.connectionId ? 'Submit for manager approval' : 'Complete field work'}</button><button className="ghost" disabled={busy || !note.trim()} onClick={() => onUpdate(job.id, 'blocked', undefined, { blocker: note })}>Report blocker</button></>}
     </div>
+    {canManageJob && ['queued', 'scheduled', 'in_progress', 'blocked'].includes(job.status) && <details><summary>Change assignment</summary><form className="field-profile" onSubmit={(e) => { e.preventDefault(); action.mutate({ path: '/reassign', data: { technicianId: Number(selected), reason } }); }}><label>Technician<select required value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">Choose technician</option>{people.filter((p) => p.branchId === job.branchId && p.employmentStatus === 'active').map((p) => <option key={p.id} value={p.id}>{p.staff.name}</option>)}</select></label><label>Reason<textarea required minLength={5} value={reason} onChange={(e) => setReason(e.target.value)}/></label><button className="ghost" disabled={action.isPending}>Recheck eligibility and assign</button></form></details>}
+    {canManageJob && ['queued', 'scheduled', 'in_progress', 'blocked'].includes(job.status) && <details><summary>Cancel visit</summary><form className="field-profile" onSubmit={(e) => { e.preventDefault(); onUpdate(job.id, 'cancelled', undefined, { reason: cancelReason }); }}><label>Cancellation reason<textarea required minLength={5} maxLength={1500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}/></label><p className="muted">Cancelling this visit keeps the customer complaint open. Arrange another visit if it is still needed.</p><button className="ghost" disabled={busy || cancelReason.trim().length < 5}>Cancel visit</button></form></details>}
+    {['awaiting_approval', 'approving'].includes(job.status) && <p role="status">Awaiting the owning branch manager’s installation review.</p>}
+    {['awaiting_approval', 'approving'].includes(job.status) && current.role === 'manager' && <div className="field-profile"><label>Review notes<textarea required minLength={5} value={reason} onChange={(e) => setReason(e.target.value)}/></label><div className="field-actions">{['approved', 'rejected'].map((decision) => <button className="ghost" key={decision} disabled={action.isPending || reason.trim().length < 5} onClick={() => action.mutate({ path: '/installation-review', data: { decision, reason } })}>{decision === 'approved' ? 'Approve installation' : 'Return for follow-up'}</button>)}</div></div>}
+    {action.isError && <p role="alert">{failure(action.error)}</p>}
+    {job.events?.length > 0 && <details><summary>Activity history</summary>{job.events.map((e) => <p key={e.id}>{jobDate(e.createdAt)} · {e.action.replaceAll('_', ' ')}{e.detail?.reason ? ' · ' + e.detail.reason : ''}</p>)}</details>}
   </article>;
 }
 
-function ProfileForm({ person, areas, onSaved }) {
+function ProfileForm({ person, areas, branches, managers, onSaved }) {
   const [skills, setSkills] = useState(() => Array.isArray(person.skills) ? person.skills.filter((skill) => jobTypes.includes(skill)) : []);
   const [coverage, setCoverage] = useState(() => Array.isArray(person.assignedAreaIds) ? person.assignedAreaIds.filter((id) => areas.some((area) => area.id === id)) : []);
-  const [limit, setLimit] = useState(person.maxJobsPerDay);
+  const [branchId, setBranchId] = useState(person.branchId || '');
+  const [managerId, setManagerId] = useState(person.managerId || '');
+  const current = useAuthStore((s) => s.staff);
   const [available, setAvailable] = useState(person.isAvailable);
   const save = useMutation({ mutationFn: () => api.patch(base + '/profiles/' + person.id, {
-    skills, assignedAreaIds: coverage, maxJobsPerDay: Number(limit), isAvailable: available,
+    branchId: Number(branchId), managerId: Number(managerId), skills, assignedAreaIds: coverage, isAvailable: available,
   }), onSuccess: onSaved });
-  return <form className="panel field-profile" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+  return <article className="panel field-profile"><form className="field-profile" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
     <h2>{person.staff.name}</h2>
-    <p className="muted">{person._count.jobs} jobs on today’s schedule</p>
+    <p className="muted">{person._count.jobs} jobs including unfinished visits · {person.onLeave ? 'On approved leave' : person.employmentStatus}</p>
+    <label>Branch<select required disabled={current.role === 'manager'} value={branchId} onChange={(e) => { setBranchId(e.target.value); setManagerId(''); setCoverage([]); }}><option value="">Choose branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+    <label>Reporting manager<select required disabled={current.role === 'manager'} value={managerId} onChange={(e) => setManagerId(e.target.value)}><option value="">Choose manager</option>{managers.filter((m) => m.allowedBranchIds?.includes(Number(branchId))).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
     <fieldset><legend>Skills</legend><div className="field-checks">{jobTypes.map((skill) => <label key={skill}>
-      <input type="checkbox" checked={skills.includes(skill)} onChange={(event) => setSkills(event.target.checked ? [...skills, skill] : skills.filter((it) => it !== skill))}/>{skill}
+      <input type="checkbox" checked={skills.includes(skill)} onChange={(event) => setSkills(event.target.checked ? [...skills, skill] : skills.filter((it) => it !== skill))}/>{skill === 'repair' ? 'Repair / maintenance' : 'Installation'}
     </label>)}</div></fieldset>
-    <fieldset><legend>Service areas</legend><div className="field-checks field-areas">{areas.map((area) => <label key={area.id}>
+    <fieldset><legend>Service areas</legend><div className="field-checks field-areas">{areas.filter((area) => area.branchId === Number(branchId)).map((area) => <label key={area.id}>
       <input type="checkbox" checked={coverage.includes(area.id)} onChange={(event) => setCoverage(event.target.checked ? [...coverage, area.id] : coverage.filter((it) => it !== area.id))}/>
       {area.name} · {area.city} · {area.branch?.name}
     </label>)}{areas.length === 0 && <p className="muted">No active service areas.</p>}</div></fieldset>
-    <div className="field-actions"><label>Daily job limit<input type="number" value={limit} min="1" max="30" required onChange={(event) => setLimit(event.target.value)}/></label>
+    <p className="muted">No daily task limit. Workload helps select the next technician.</p><div className="field-actions">
       <label className="field-toggle"><input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)}/>Available for work</label></div>
     {save.isError && <p className="form-error" role="alert">{failure(save.error)}</p>}
     {save.isSuccess && <p role="status">Profile saved.</p>}
-    <button className="primary" disabled={save.isPending}>Save profile</button>
-  </form>;
+    <button className="primary" disabled={save.isPending || person.employmentStatus !== 'active'}>Save profile</button>
+    </form><TechnicianRecord person={person} onSaved={onSaved}/>
+  </article>;
 }
 
 function NewJob({ people, onSaved }) {
@@ -79,7 +100,7 @@ function NewJob({ people, onSaved }) {
   const customers = useQuery({ queryKey: ['field-customers', search], queryFn: () => get('/customers', { search }), enabled: Boolean(search) });
   const eligible = customer ? people.filter((person) => person.isAvailable && person.skills?.includes(skill) && person.assignedAreaIds?.includes(customer.areaId)) : [];
   const save = useMutation({ mutationFn: () => api.post(base, {
-    customerId: customer.id, technicianId: Number(technician), jobType: skill, description: notes,
+    customerId: customer.id, technicianId: technician ? Number(technician) : undefined, jobType: skill, description: notes,
     scheduledAt: date + ':00+05:00',
   }), onSuccess: onSaved });
   return <div className="panel field-profile">
@@ -98,21 +119,23 @@ function NewJob({ people, onSaved }) {
     {customer && <form className="field-profile" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
       <div className="form-grid"><label>Job type<select value={skill} onChange={(event) => { setSkill(event.target.value); setTechnician(''); }}>
         {jobTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
-      <label>Technician<select value={technician} required onChange={(event) => setTechnician(event.target.value)}>
-        <option value="">Select technician</option>{eligible.map((person) => <option key={person.id} value={person.id}>{person.staff.name}</option>)}</select></label></div>
+      <label>Technician<select value={technician} onChange={(event) => setTechnician(event.target.value)}>
+        <option value="">Assign automatically / queue</option>{eligible.map((person) => <option key={person.id} value={person.id}>{person.staff.name}</option>)}</select></label></div>
       {!eligible.length && <p className="muted">No available technician has this skill and coverage area.</p>}
       <label>Visit time (Pakistan)<input type="datetime-local" value={date} required onChange={(event) => setDate(event.target.value)}/></label>
       <label>Job notes<textarea value={notes} maxLength={1500} onChange={(event) => setNotes(event.target.value)}/></label>
       {save.isError && <p className="form-error" role="alert">{failure(save.error)}</p>}
-      <button className="primary" disabled={save.isPending || !technician}>Assign job</button>
+      <button className="primary" disabled={save.isPending}>Create visit</button>
     </form>}
   </div>;
 }
 
 function TicketDetail({ row }) {
   const client = useQueryClient();
+  const canManageTicket = useAuthStore((s) => s.staff.role === 'manager');
   const [reply, setReply] = useState('');
   const [selected, setSelected] = useState('');
+  const [reason, setReason] = useState('');
   const ticket = useQuery({ queryKey: ['field-ticket', row.id], queryFn: () => get('/tickets/' + row.id) });
   const update = useMutation({ mutationFn: ({ action, data }) => api.post(base + '/tickets/' + row.id + '/' + action, data),
     onSuccess: (_, args) => {
@@ -124,14 +147,15 @@ function TicketDetail({ row }) {
   if (ticket.isError) return <ErrorState error={ticket.error}/>;
   return <div className="field-ticket-detail">
     {ticket.data.messages.map((message, i) => <p key={i}><strong>{message.role === 'user' ? 'Customer' : message.staff ? 'Staff' : 'Assistant'}</strong>{message.content}</p>)}
-    {row.status === 'visit_requested' && (!row.job || row.job.status === 'cancelled') && <div className="field-actions">
+    {ticket.data.waitingReason && <p role="status">{ticket.data.waitingReason}</p>}
+    {canManageTicket && row.status === 'visit_requested' && (!row.job || row.job.status === 'cancelled') && <div className="field-actions">
       {ticket.data.suggestions.length ? <>
         <label>Suggested technicians<select value={selected} onChange={(event) => setSelected(event.target.value)}>
           <option value="">Assign best match</option>{ticket.data.suggestions.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {entry.jobsToday} today</option>)}</select></label>
-        <button className="primary" disabled={update.isPending} onClick={() => update.mutate({ action: 'assign', data: selected ? { technicianId: Number(selected) } : {} })}>Assign visit</button>
+        <label>Selection reason (when choosing a technician)<input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5}/></label><button className="primary" disabled={update.isPending || Boolean(selected && reason.trim().length < 5)} onClick={() => update.mutate({ action: 'assign', data: selected ? { technicianId: Number(selected), reason } : {} })}>Assign visit</button>
       </> : <p className="muted">No eligible repair technician covers this area today.</p>}
     </div>}
-    {row.status !== 'resolved' && <form onSubmit={(event) => { event.preventDefault(); update.mutate({ action: 'reply', data: { text: reply } }); }}>
+    {canManageTicket && row.status !== 'resolved' && <form onSubmit={(event) => { event.preventDefault(); update.mutate({ action: 'reply', data: { text: reply } }); }}>
       <label>Reply to customer<textarea value={reply} maxLength={1500} required onChange={(event) => setReply(event.target.value)}/></label>
       <button className="ghost" disabled={update.isPending || !reply.trim()}>Send reply</button>
     </form>}
@@ -142,43 +166,54 @@ function TicketDetail({ row }) {
 export function TechnicianJobsPage() {
   const current = useAuthStore((state) => state.staff);
   const fieldOnly = current.role === 'technician';
-  const canManage = !fieldOnly && (current.permissions?.find((entry) => entry.resource === 'technician_jobs' && entry.action === 'manage')?.isGranted ?? ['super_admin', 'admin', 'noc', 'support'].includes(current.role));
+  const canManage = !fieldOnly && (current.permissions?.find((entry) => entry.resource === 'technician_jobs' && entry.action === 'manage')?.isGranted ?? ['super_admin', 'admin', 'manager'].includes(current.role));
   const client = useQueryClient();
   const [view, setView] = useState('jobs');
+  const [selectedProfile, setSelectedProfile] = useState('');
+  const viewRecord = (id) => { setSelectedProfile(String(id)); setView('profiles'); };
   const [jobFilter, setJobFilter] = useState('today');
   const [ticketFilter, setTicketFilter] = useState('open');
   const jobs = useQuery({ queryKey: ['technician-jobs'], queryFn: () => get(''), refetchInterval: 15000 });
-  const profiles = useQuery({ queryKey: ['field-profiles'], queryFn: () => get('/profiles'), enabled: canManage && ['profiles', 'assign'].includes(view) });
+  const profiles = useQuery({ queryKey: ['field-profiles'], queryFn: () => get('/profiles'), enabled: canManage });
   const tickets = useQuery({ queryKey: ['field-tickets'], queryFn: () => get('/tickets'), enabled: canManage && view === 'tickets', refetchInterval: 10000 });
+  const own = useQuery({ queryKey: ['technician-me'], queryFn: () => get('/me'), enabled: fieldOnly });
+  const notifications = useQuery({ queryKey: ['technician-notifications'], queryFn: () => get('/notifications'), refetchInterval: 10000 });
   const [expanded, setExpanded] = useState(null);
   const refreshJobs = () => Promise.all(['technician-jobs', 'field-tickets', 'field-profiles'].map((key) => client.invalidateQueries({ queryKey: [key] })));
-  const update = useMutation({ mutationFn: ({ id, status, completionNote }) => api.patch(base + '/' + id, { status, completionNote }), onSuccess: refreshJobs });
+  const update = useMutation({ mutationFn: ({ id, status, completionNote, ...extra }) => api.patch(base + '/' + id, { status, completionNote, ...extra }), onSuccess: refreshJobs });
   const today = (jobs.data || []).filter((job) => sameDay(job.scheduledAt) || sameDay(job.startedAt) || sameDay(job.completedAt));
-  const filtered = jobFilter === 'today' ? today : jobFilter === 'completed' ? (jobs.data || []).filter((job) => job.status === 'completed') : jobs.data || [];
+  const filtered = jobFilter === 'queue' ? (jobs.data || []).filter((j) => j.status === 'queued') : jobFilter === 'approvals' ? (jobs.data || []).filter((j) => ['awaiting_approval', 'approving'].includes(j.status)) : jobFilter === 'today' ? (jobs.data || []).filter((j) => sameDay(j.scheduledAt) || ['scheduled', 'in_progress', 'blocked', 'awaiting_approval', 'approving'].includes(j.status)) : jobFilter === 'completed' ? (jobs.data || []).filter((job) => job.status === 'completed') : jobs.data || [];
   const visibleTickets = (tickets.data || []).filter((row) => ticketFilter === 'all' || (row.status === 'resolved') === (ticketFilter === 'resolved'));
-  const tabs = [['jobs', 'Jobs', ClipboardList], ['tickets', 'Support tickets', MessageSquare], ['profiles', 'Technician profiles', Wrench], ['assign', 'Assign a visit', CalendarDays]];
+  const tabs = [['jobs', 'Jobs', ClipboardList], ['tickets', 'Support tickets', MessageSquare], ['profiles', 'Technician profiles', Wrench], ['assign', 'Assign a visit', CalendarDays], ['leave', 'Leave requests', CalendarDays], ['chat', 'Messages', MessageSquare], ['reports', 'Reports and logs', ClipboardList], ['calendar', 'Branch calendar', CalendarDays], ...(['super_admin', 'admin'].includes(current.role) ? [['register', 'Register technician', Wrench], ['email', 'Email access', MessageSquare]] : [])];
 
   return <div className="field-workspace">
     <PageHeader title={fieldOnly ? 'My field jobs' : 'Technician operations'} description={fieldOnly ? 'Review your visits, record progress and log completed work.' : 'Manage coverage, dispatch visits and follow customer support tickets.'}/>
-    {canManage && <nav className="field-tabs" aria-label="Technician operations">{tabs.map(([id, label, Icon]) =>
+    {(canManage || fieldOnly) && <nav className="field-tabs" aria-label="Technician operations">{(fieldOnly ? tabs.filter(([id]) => ['jobs', 'leave', 'chat', 'reports'].includes(id)) : tabs.filter(([id]) => !['chat', 'assign'].includes(id) || current.role === 'manager')).map(([id, label, Icon]) =>
       <button type="button" className="ghost" aria-pressed={view === id} key={id} onClick={() => setView(id)}><Icon size={17} aria-hidden="true"/>{label}</button>)}</nav>}
+    {notifications.data && <p className="field-notice" role="status">{notifications.data.newJobs} assigned visits · {notifications.data.approvals} installation reviews · {notifications.data.pendingLeaves} pending leave requests · {notifications.data.unreadMessages} unread messages</p>}
+    {view === 'leave' && <LeavePanel/>}
+    {view === 'reports' && <PerformancePanel/>}
+    {view === 'chat' && <ManagerChat own={own.data} people={profiles.data?.people || []} jobs={jobs.data || []}/>}
+    {view === 'register' && profiles.data && <RegisterTechnician {...profiles.data} onSaved={refreshJobs} onViewRecord={viewRecord}/>}
+    {view === 'email' && profiles.data && <TechnicianAccessPanel people={profiles.data.people} onViewRecord={viewRecord}/>}
+    {view === 'calendar' && profiles.data && <BranchCalendar branches={profiles.data.branches} onSaved={refreshJobs}/>}
     {view === 'jobs' && <>
       <div className="field-stats">{[['Visits today', today.length], ['In progress', today.filter((job) => job.status === 'in_progress').length], ['Completed today', today.filter((job) => sameDay(job.completedAt)).length]].map(([label, value]) =>
         <div key={label}><span>{label}</span><strong>{jobs.data ? value : '—'}</strong></div>)}</div>
       <label className="field-filter">Job history<select value={jobFilter} onChange={(event) => setJobFilter(event.target.value)}>
-        <option value="today">Today</option><option value="all">All recent jobs</option><option value="completed">Completed jobs</option>
+        <option value="today">Today and unfinished work</option>{canManage && <><option value="queue">Waiting queue</option><option value="approvals">Installation approvals</option></>}<option value="all">All recent jobs</option><option value="completed">Completed jobs</option>
       </select></label>
       {jobs.isPending ? <LoadingState/> : jobs.isError ? <ErrorState error={jobs.error}/> : null}
       {update.isError && <p className="form-error" role="alert">{failure(update.error)}</p>}
       {jobs.isSuccess && filtered.length === 0 && <p className="panel muted">No jobs in this view.</p>}
       <div className="field-grid">{filtered.map((job) => <JobCard key={job.id} job={job} fieldOnly={fieldOnly} busy={update.isPending}
-        onUpdate={(id, status, completionNote) => update.mutate({ id, status, completionNote })}/>)}</div>
+        people={profiles.data?.people || []} onSaved={refreshJobs} onUpdate={(id, status, completionNote, extra = {}) => update.mutate({ id, status, completionNote, ...extra })}/>)}</div>
     </>}
-    {canManage && ['profiles', 'assign'].includes(view) && <>
+    {canManage && (view === 'profiles' || view === 'assign' && current.role === 'manager') && <>
       {profiles.isPending ? <LoadingState/> : profiles.isError ? <ErrorState error={profiles.error}/> : profiles.data.people.length === 0 ?
-        <p className="panel muted">Create an active staff account with the Technician role to set up coverage.</p> : view === 'assign' ?
+        <p className="panel muted">No technicians yet. An administrator can use Register technician to create the first account.</p> : view === 'assign' ?
           <NewJob people={profiles.data.people} onSaved={async () => { await refreshJobs(); setJobFilter('all'); setView('jobs'); }}/> :
-          <div className="field-grid">{profiles.data.people.map((person) => <ProfileForm key={person.id} person={person} areas={profiles.data.areas} onSaved={refreshJobs}/>)}</div>}
+          <><label>Select technician record<select value={selectedProfile} onChange={(e) => setSelectedProfile(e.target.value)}><option value="">All technicians</option>{profiles.data.people.map((p) => <option key={p.id} value={p.id}>{p.staff.name} · {p.staff.employeeCode || p.staff.username}</option>)}</select></label><div className="field-grid">{profiles.data.people.filter((p) => !selectedProfile || String(p.id) === selectedProfile).map((person) => <ProfileForm key={person.id + person.employmentStatus} person={person} areas={profiles.data.areas} branches={profiles.data.branches} managers={profiles.data.managers} onSaved={refreshJobs}/>)}</div></>}
     </>}
     {canManage && view === 'tickets' && <>
       <label className="field-filter">Ticket status<select value={ticketFilter} onChange={(event) => setTicketFilter(event.target.value)}>

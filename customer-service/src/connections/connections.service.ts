@@ -148,6 +148,12 @@ export class ConnectionsService {
     return { approval, payment };
   }
 
+  async installationQueue() {
+    return this.prisma.connectionRequest.findMany({ where: { status: 'approved', installedAt: null, customerId: { not: null } },
+      select: { id: true, status: true, installedAt: true, customerId: true, branchId: true, areaId: true, fullName: true, phone: true, address: true, city: true, latitude: true, longitude: true },
+      orderBy: { createdAt: 'asc' } });
+  }
+
   async review(id: string, input: ConnectionScope & {
     decision: 'approved' | 'rejected'; actorId: number; cnic?: string; staffNote?: string;
   }) {
@@ -199,7 +205,16 @@ export class ConnectionsService {
     return { ...connectionForStaff(row), mailSent };
   }
 
-  async install(id: string, scope: ConnectionScope) {
+  async install(id: string, scope: ConnectionScope & { actorId?: number; technicianJobId?: number }) {
+    if (!scope.technicianJobId || !scope.actorId) throw new ConflictException('The branch manager must approve a technician completion before recording installation');
+    const base = process.env.ADMIN_SERVICE_URL;
+    const secret = process.env.INTERNAL_SERVICE_SECRET;
+    if (!base || !secret) throw new ConflictException('Technician approval service is unavailable');
+    const proof = await fetch(base + '/internal/technician-dispatch/installation-proof', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-service-secret': secret },
+      body: JSON.stringify({ jobId: scope.technicianJobId, connectionId: id, actorId: scope.actorId }), signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    if (!proof?.ok) throw new ConflictException('The branch manager must review a submitted technician completion');
     const where = { id, ...this.where(scope), status: 'approved' as const };
     const updated = await this.prisma.connectionRequest.updateMany({
       where: { ...where, installedAt: null }, data: { installedAt: new Date() },
@@ -233,7 +248,7 @@ export class ConnectionsService {
   async invoiceTarget(id: string, scope: ConnectionScope) {
     const request = await this.prisma.connectionRequest.findFirst({ where: { id, ...this.where(scope), status: 'approved' }, include });
     if (!request?.customerId) throw new NotFoundException('Approved connection request not found');
-    if (!request.installedAt || !request.customer?.radiusProfile) throw new ConflictException('Install and provision the line before issuing its invoice');
+    if (!request.installedAt) throw new ConflictException('Complete installation before issuing its invoice');
     return { customerId: request.customerId };
   }
 

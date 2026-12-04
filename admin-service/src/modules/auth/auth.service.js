@@ -8,6 +8,7 @@ const hashToken = (token) => crypto.createHash('sha256').update(token).digest('h
 const publicStaff = (staff) => ({
   id: staff.id, username: staff.username, name: staff.name, email: staff.email, phone: staff.phone,
   employeeCode: staff.employeeCode, role: staff.role, status: staff.status,
+  mustChangePassword: staff.mustChangePassword,
   dealerId: staff.dealerId, dealer: staff.dealer || null,
   allowedDealerIds: Array.isArray(staff.allowedDealerIds) ? staff.allowedDealerIds : [],
   allowedBranchIds: Array.isArray(staff.allowedBranchIds) ? staff.allowedBranchIds : [],
@@ -16,6 +17,7 @@ const publicStaff = (staff) => ({
 });
 
 export const staffSessionInclude = {
+  technician: { select: { employmentStatus: true, terminationEffectiveDate: true } },
   locations: { include: { location: { include: { branch: { select: { id: true, city: true, isActive: true, dealerId: true } } } } } },
   permissions: true,
   dealer: true,
@@ -55,6 +57,8 @@ export function staffCities(staff) {
 }
 
 export function hasStaffScope(staff) {
+  if (staff.role === 'technician' && staff.technician && (staff.technician.employmentStatus !== 'active' ||
+      staff.technician.terminationEffectiveDate && staff.technician.terminationEffectiveDate.toISOString().slice(0, 10) <= new Date(Date.now() + 18000000).toISOString().slice(0, 10))) return false;
   if (staff.role === 'manager') {
     const assigned = staff.allowedBranchIds;
     const branchId = Array.isArray(assigned) && assigned.length === 1 ? Number(assigned[0]) : 0;
@@ -84,6 +88,9 @@ export async function login(email, password, portal = 'staff', options) {
     const error = new Error('Dealer accounts must sign in through the Dealer Portal'); error.status = 403; throw error;
   }
   if (!hasStaffScope(staff)) throw Object.assign(new Error('Account requires an active scope assignment'), { status: 403 });
+  if (staff.mustChangePassword && staff.temporaryPasswordExpiresAt && staff.temporaryPasswordExpiresAt <= new Date()) {
+    throw Object.assign(new Error('Temporary password expired. Use Forgot password to request a reset link.'), { status: 403 });
+  }
   return issueTokens(staff, portal, options);
 }
 

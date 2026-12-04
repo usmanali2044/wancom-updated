@@ -44,11 +44,13 @@ export function CustomerDetailsPage() {
   const query = useQuery({ queryKey: ['customer', id], queryFn: async () => (await api.get(`/customers/${id}`)).data });
   const dealers = useQuery({
     queryKey: ['dealers-lookup'],
+    enabled: Boolean(query.data?.dealerId),
     queryFn: async () => (await api.get('/dealers')).data,
     retry: false,
   });
   const staff = useQuery({
     queryKey: ['staff-lookup'],
+    enabled: Boolean(query.data?.dealerId),
     queryFn: async () => (await api.get('/staff')).data,
     retry: false,
   });
@@ -69,17 +71,18 @@ export function CustomerDetailsPage() {
   const billedInstallation = live?.nextInvoice?.installationTotal;
   const balance = billingSummary.isLoading ? 'Loading…' : live ? `Rs ${live.currentlyDuePkr}` : 'Unavailable';
   const credit = billingSummary.isLoading ? 'Loading…' : live ? `Rs ${live.creditBalance}` : 'Unavailable';
+  const isDealerCustomer = customer.dealerId != null;
   const dealer = (dealers.data || []).find((row) => row.id === customer.dealerId);
-  const branch = dealer?.branches?.find((row) => row.id === customer.branchId);
-  const area = dealer?.areas?.find((row) => row.id === customer.areaId);
-  const manager = (staff.data || []).find((row) => row.role === 'manager' && row.dealerId === customer.dealerId && (row.allowedBranchIds || []).map(Number).includes(Number(customer.branchId)));
+  const branch = customer.assignment?.branch || dealer?.branches?.find((row) => row.id === customer.branchId);
+  const area = customer.assignment?.area || dealer?.areas?.find((row) => row.id === customer.areaId);
+  const manager = customer.assignment?.manager || (staff.data || []).find((row) => row.role === 'manager' && row.dealerId === customer.dealerId && (row.allowedBranchIds || []).map(Number).includes(Number(customer.branchId)));
   const createdMeta = (customer.history || []).find((item) => item.action === 'created')?.detail || {};
   return <>
     <Link className="back" to="/customers"><ArrowLeft size={16}/>Customers</Link>
     <PageHeader eyebrow={`Customer #${customer.id}`} title={customer.fullName} description={<>@{customer.username} · {customer.city ? <CityLabel city={customer.city} size={16} /> : 'No city assigned'}</>} actions={canChangeSubscriberStatus(operator) && <select aria-label="Change service status" value={customer.status} disabled={mutation.isPending} onChange={(event) => mutation.mutate(event.target.value)}><option value="active">Active</option><option value="expired">Expired</option><option value="suspended">Suspended</option></select>}/>
     {mutation.isError && <p role="alert" className="form-error">{mutation.error.response?.data?.message || 'Could not update service status.'}</p>}
     <nav className="customer-section-nav" aria-label="Customer record sections">
-      <a href="#account">Account</a><a href="#billing">Billing</a><a href="#network">Network</a>
+      <a href="#account">Account</a><a href="#billing">Billing</a><a href={isDealerCustomer ? "#network" : "#assignment"}>{isDealerCustomer ? 'Network' : 'Branch and area'}</a>
     </nav>
     <div id="account" className="detail-grid">
       <section className="panel"><span className="eyebrow">Account and package</span><dl>
@@ -90,20 +93,20 @@ export function CustomerDetailsPage() {
       </dl></section>
       <section className="panel"><span className="eyebrow">Complete customer record</span><dl><dt>Phone</dt><dd>{customer.phone || '—'}</dd><dt>Email</dt><dd>{customer.email || '—'}</dd><dt>CNIC</dt><dd>{customer.cnic || '—'}</dd><dt>Address</dt><dd>{customer.address || '—'}</dd><dt>Online</dt><dd>{customer.isOnline ? 'Yes' : 'No'}</dd></dl></section>
     </div>
-    <section id="network" className="panel" style={{ marginBottom: 18 }}>
-      <span className="eyebrow">Network and manager assignment</span>
+    <section id={isDealerCustomer ? "network" : "assignment"} className="panel" style={{ marginBottom: 18 }}>
+      <span className="eyebrow">{isDealerCustomer ? 'Network and manager assignment' : 'WANCOM branch assignment'}</span>
       <h2>Where this subscriber is placed</h2>
       <dl>
         <dt>City manager</dt><dd>{createdMeta.managerName || manager?.name || '—'}{manager?.username ? ` (@${manager.username})` : ''}</dd>
-        <dt>Dealer</dt><dd>{dealer?.businessName || customer.dealerId || '—'}</dd>
+        {isDealerCustomer && <><dt>Dealer</dt><dd>{dealer?.businessName || customer.dealerId || '—'}</dd></>}
         <dt>Branch</dt><dd>{branch?.name || customer.branchId || '—'}</dd>
         <dt>Area</dt><dd>{area?.name || customer.areaId || '—'}</dd>
-        <dt>PPPoE session</dt><dd><StatusBadge value={customer.isOnline ? 'online' : 'offline'}/></dd>
+        {isDealerCustomer && <><dt>PPPoE session</dt><dd><StatusBadge value={customer.isOnline ? 'online' : 'offline'}/></dd>
         <dt>NAS IP</dt><dd>{customer.nasIp || '—'}</dd>
         <dt>Framed IP</dt><dd>{customer.framedIp || '—'}</dd>
-        <dt>Devices</dt><dd>{customer.devices?.length ? customer.devices.map((d) => `${d.deviceType} ${d.serial || ''}`).join(', ') : 'None yet'}</dd>
+        <dt>Devices</dt><dd>{customer.devices?.length ? customer.devices.map((d) => `${d.deviceType} ${d.serial || ''}`).join(', ') : 'None yet'}</dd></>}
       </dl>
-      {canProvision ? <NetworkProvisioning key={customer.id} customer={customer} onSaved={() => queryClient.invalidateQueries({ queryKey: ['customer', id] })}/> : null}
+      {isDealerCustomer && canProvision ? <NetworkProvisioning key={customer.id} customer={customer} onSaved={() => queryClient.invalidateQueries({ queryKey: ['customer', id] })}/> : null}
     </section>
     <section id="billing" className="panel" style={{ marginBottom: 18 }}><span className="eyebrow">Billing summary</span><h2>Current and next invoice</h2><div className="billing-grid"><div><small>Package price</small><strong>Rs {customer.billing?.packageMonthlyPkr ?? 0}</strong></div><div><small>Package discount</small><strong>− Rs {customer.billing?.discountPkr ?? 0}</strong></div><div><small>Package after discount</small><strong>Rs {customer.billing?.netPackagePkr ?? 0}</strong></div><div><small>Active add-ons</small><strong>Rs {customer.billing?.addOnsMonthlyPkr ?? 0}</strong></div><div><small>Installation on next open invoice</small><strong>{billedInstallation == null ? '—' : `Rs ${billedInstallation}`}</strong></div><div className="billing-total"><small>Next monthly bill</small><strong>Rs {customer.billing?.nextInvoicePkr ?? 0}</strong></div></div>{customer.billing?.addOns?.length ? <div className="bill-lines">{customer.billing.addOns.map((addon) => <span key={addon.code}>{addon.name}: <strong>Rs {addon.monthlyPkr}</strong></span>)}</div> : <p className="muted">No active add-on charges.</p>}<p className="muted">Currently due <strong>{balance}</strong> · Credit balance <strong>{credit}</strong></p></section>
     <section className="panel" style={{ marginBottom: 18 }}>
@@ -149,7 +152,7 @@ export function CustomerDetailsPage() {
     </section>
     <div className="detail-grid" style={{ marginBottom: 18 }}>
       <section className="panel"><span className="eyebrow">Additional services</span><h2>Assigned add-ons</h2>{customer.addons.length ? customer.addons.map((addon) => <article key={addon.id} style={{ marginBottom: 12 }}><strong>{addon.addonType.name}</strong><div><StatusBadge value={addon.status}/></div></article>) : <p className="muted">No add-ons assigned.</p>}</section>
-      <section className="panel"><span className="eyebrow">Service utilization</span><h2>Usage details</h2>{customer.usage.length ? customer.usage.map((usage) => <article key={usage.id}><strong>{new Date(usage.usageDate).toLocaleDateString()}</strong><p className="muted">Download {Number(usage.downloadMb / 1024).toFixed(2)} GB · Upload {Number(usage.uploadMb / 1024).toFixed(2)} GB</p></article>) : <p className="muted">No PPPoE usage has been recorded.</p>}</section>
+      <section className="panel"><span className="eyebrow">Service utilization</span><h2>Usage details</h2>{customer.usage.length ? customer.usage.map((usage) => <article key={usage.id}><strong>{new Date(usage.usageDate).toLocaleDateString()}</strong><p className="muted">Download {Number(usage.downloadMb / 1024).toFixed(2)} GB · Upload {Number(usage.uploadMb / 1024).toFixed(2)} GB</p></article>) : <p className="muted">No usage has been recorded.</p>}</section>
     </div>
     <section className="panel" style={{ marginBottom: 18 }}><span className="eyebrow">Requests</span><h2>Package and add-on requests</h2><div className="table-wrap"><table><thead><tr><th>Type</th><th>Current service</th><th>Requested service</th><th>Expected monthly charge</th><th>Installation</th><th>Status</th><th>Requested</th></tr></thead><tbody>{customer.serviceRequests.map((request) => <tr key={request.id}><td>{request.type}</td><td>{request.currentPackage?.name || '—'}</td><td>{request.requestedPackage?.name || request.addonType?.name || request.currentPackage?.name || '—'}</td><td>Rs {request.type === 'addon' ? Number(request.addonType?.pricePkr ?? 0) : Number(request.requestedPackage?.pricePkr ?? request.currentPackage?.pricePkr ?? 0)}</td><td>Rs 0</td><td><StatusBadge value={request.status}/></td><td>{new Date(request.requestedAt).toLocaleString()}</td></tr>)}</tbody></table>{!customer.serviceRequests.length && <div className="table-footer">No service requests.</div>}</div></section>
     <section className="panel"><span className="eyebrow">Customer history</span><h2>Account activity</h2><div className="timeline">{customer.history.length ? customer.history.map((item) => <article key={item.id}><i/><div><strong>{item.action.replaceAll('_', ' ')}</strong><small>{new Date(item.createdAt).toLocaleString()}</small></div></article>) : <p>No history recorded.</p>}</div></section>

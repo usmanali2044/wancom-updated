@@ -16,7 +16,7 @@ export const roleAccess = {
   locations: ['super_admin', 'admin'],
   audit: ['super_admin', 'admin'],
   noc: ['super_admin', 'admin', 'noc'],
-  technicianJobs: ['super_admin', 'admin', 'noc', 'support', 'technician'],
+  technicianJobs: ['super_admin', 'admin', 'manager', 'technician'],
   systemConfig: ['super_admin'],
 };
 
