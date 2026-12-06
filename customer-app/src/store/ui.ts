@@ -10,6 +10,8 @@ export type ScreenName =
   | 'password'
   | 'devices'
   | 'bill'
+  | 'shift'
+  | 'wifiRooms'
   | 'profile'
   | 'activity'
   | 'feedback';

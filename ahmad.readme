@@ -70,7 +70,7 @@ Legacy dealer modules remain in the source, but they are separate from the direc
 - Customer Service owns TRIAGE_ENDPOINT_URL, TRIAGE_MODEL and optional TRIAGE_HF_TOKEN. Keep endpoint credentials server-side.
 - The model is called for customer chatbot triage, not for assignment retries, leave, messages, reports or billing.
 - The application selects technicians from operational records; the LLM does not choose or authorize staff operations.
-- Basic fallback intake is available if inference is unavailable. A chatbot reply alone is not proof that live inference ran; check endpoint metrics/logs.
+- If inference is unavailable, a clearly labelled service notice preserves manual ticket/network-visit access; no scripted AI diagnosis is shown. New replies store model/notice provenance; provider metrics/logs verify live inference.
 - The model can be paused for development that does not require live chatbot responses. Hosting/cold-start settings are controlled in Hugging Face.
 
 ### Leave, communication and reports
@@ -158,6 +158,8 @@ GitHub excludes .env files, local MySQL data/backups, dependencies, build output
 
 ## Verification and remaining testing
 
+Chatbot follow-up (5 December): the previous rule-driven replies have been replaced with model-led classification and conversation. All chat turns use inference; backend checks validate output and enforce consent/permissions rather than generating diagnosis templates. Provider failure or repeatedly rejected output is explicitly labelled as a service notice, with manual ticket/network-visit options. New messages persist model/notice provenance. Approved application knowledge and only whitelisted customer-owned billing totals ground the model. Live model quality must be tested separately; earlier rule-driven end-to-end checks are not proof of AI quality. Both FYP and the running FYP.V3 copy receive these changes.
+
 - Portal production build passed.
 - Admin automated suite passed: 44 tests; the database integration test is skipped unless explicitly enabled.
 - The separate isolated local workforce integration test passed, including role/branch restrictions, cancellation reasons, assignment, leave, chat and employment history. It removes its own fixtures.
@@ -177,3 +179,9 @@ Optional local database integration (isolated fixtures, test email disabled):
     WORKFORCE_DB_TEST=true node --test tests/technician-workflow.integration.test.js
 
 For detailed technician rules, see docs/technician-support.md. Earlier handover documents may describe superseded dealer, task-cap or assignment-window behaviour; this handover describes the current intended direct WANCOM workflow.
+
+Latest live model result (5 December): the app/dispatch integration is tested, but the model quality gate has NOT passed. The last 31 synthetic regression cases passed 25 automatic checks and failed 6, with additional manual concerns. See docs/support-model-evaluation.json for evidence and training-data issues. Do not describe backend test success as proof that the model is reliable.
+
+Billing-first support update (5 December 2026): network complaints now check real billing and current service status before troubleshooting. A verified unpaid suspension after grace gets a WANCOM service notice with Bills & payments guidance, even while AI is offline. Active accounts, future bills, grace-period invoices and unknown/manual suspension reasons do not trigger this payment block. No retraining or live model testing was performed for this update; see docs/technician-support.md.
+
+6 December 2026 — FYP.V3 technician portal: added My profile in the sidebar. Technicians can view their own photo, personal/employment record, branch/location, manager, skills, service areas and availability. This is read-only; staff handle corrections. Authenticated profile isolation tested; no changes to FYP or FYP-old for this feature.

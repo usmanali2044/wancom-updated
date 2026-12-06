@@ -171,6 +171,7 @@ model Customer {
   radiusSessions   RadiusSession[]
   radiusUsage      RadiusUsage[]
   serviceRequests  ServiceRequest[]
+  connectionShifts ConnectionShift[]
 
   @@index([cnicLookup])
   @@index([phone])
@@ -483,4 +484,44 @@ model SupportTicket {
   @@index([customerId, updatedAt])
   @@index([status, updatedAt])
   @@map("support_tickets")
+}
+
+model ConnectionShift {
+  id Int @id @default(autoincrement())
+  customerId Int @map("customer_id")
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  activeCustomerId Int? @unique @map("active_customer_id")
+  address String @db.VarChar(255)
+  reason String @db.VarChar(500)
+  state String @default("submitted") @db.VarChar(30)
+  decisionNote String? @map("decision_note") @db.VarChar(255)
+  destinationBranchId Int? @map("destination_branch_id")
+  destinationAreaId Int? @map("destination_area_id")
+  destinationCity String? @map("destination_city") @db.VarChar(60)
+  slotAt DateTime? @map("slot_at")
+  requestedSlotAt DateTime? @map("requested_slot_at")
+  slotKey String? @unique @map("slot_key") @db.VarChar(80)
+  emailStatus String? @map("email_status") @db.VarChar(20)
+  acceptedAt DateTime? @map("accepted_at")
+  inspectedAt DateTime? @map("inspected_at")
+  completedAt DateTime? @map("completed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([customerId, createdAt])
+  @@map("connection_shifts")
+}
+
+model AreaServiceNotice {
+  id Int @id @default(autoincrement())
+  branchId Int @map("branch_id")
+  areaId Int? @map("area_id")
+  title String @db.VarChar(100)
+  message String @db.VarChar(500)
+  kind String @db.VarChar(20)
+  startsAt DateTime @map("starts_at")
+  estimatedRestoreAt DateTime? @map("estimated_restore_at")
+  resolvedAt DateTime? @map("resolved_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([branchId, areaId, resolvedAt])
+  @@map("area_service_notices")
 }

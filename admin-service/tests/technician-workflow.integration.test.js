@@ -53,6 +53,22 @@ test('local workforce: auth, branch isolation, dispatch, leave, chat, status, an
     assert.equal((await call('/auth/change-password', tok1, 'POST', { currentPassword: password, password: password + 'New', confirmPassword: password + 'New' })).status, 200);
     assert.equal((await call('/technician-jobs', tok1)).status, 401, 'password change revokes prior session');
     tok1 = await login(t1.staff, password + 'New');
+    const self = await call('/technician-jobs/me?staffId=' + t2.staffId, tok1);
+    assert.equal(self.status, 200);
+    assert.equal(self.data.staff.id, t1.staffId, 'query IDs cannot select another technician');
+    assert.equal(self.data.branch.id, a.id);
+    assert.equal(self.data.branch.location.name, a.name);
+    assert.equal(self.data.manager.id, a.manager.id);
+    assert.deepEqual(self.data.areas.map((area) => area.id), [a.area.id]);
+    assert.equal(self.data.cnic, '12345-1234567-1');
+    assert.equal(self.data.onLeave, false);
+    assert.equal(self.data.staff.passwordHash, undefined);
+    assert.equal(self.data.staff.temporaryPasswordExpiresAt, undefined);
+    assert.equal((await call('/technician-jobs/me', tok2)).data.staff.id, t2.staffId);
+    assert.equal((await call('/technician-jobs/me', ma)).status, 403);
+    assert.equal((await call('/technician-jobs/me', null)).status, 401);
+    assert.equal((await call('/technician-jobs/profiles/' + t2.id, tok1)).status, 403);
+
     assert.equal((await call('/technician-jobs/profiles/' + t1.id, mb)).status, 404);
     assert.equal((await call('/technician-jobs/profiles', tok1)).status, 403);
     const dir = await call('/technician-jobs/profiles', ma); assert.equal(dir.status, 200); assert.deepEqual(dir.data.people.map((p) => p.id), [t1.id]); assert.equal(dir.data.people[0].cnic, undefined);

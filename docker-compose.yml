@@ -30,6 +30,14 @@ services:
     networks:
       - wancom
 
+  ddos-service:
+    build: ./ddos-service
+    restart: unless-stopped
+    environment:
+      DDOS_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
+    networks:
+      - wancom
+
   customer-service:
     build:
       context: ./customer-service
@@ -91,6 +99,7 @@ services:
       ACCESS_TOKEN_TTL: 15m
       REFRESH_TOKEN_DAYS: 7
       CUSTOMER_SERVICE_URL: http://customer-service:3000
+      DDOS_SERVICE_URL: http://ddos-service:8002
       BILLING_SERVICE_URL: http://billing-service:3002
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
       DEMO_GATEWAY_SECRET: ${DEMO_GATEWAY_SECRET}

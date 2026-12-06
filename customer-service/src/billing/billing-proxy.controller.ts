@@ -1,6 +1,8 @@
+import axios from 'axios';
+import { billingDocument } from './billing-document';
 import { discountPaisa, packageDiscount } from '../packages/package-pricing';
 import { IsInt, IsString, Matches, Min } from 'class-validator';
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { BillingClient } from './billing.client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -52,6 +54,31 @@ export class BillingProxyController {
   @Get('me/payments')
   payments(@Req() req: any, @Query() query: Record<string, string>) {
     return this.billing.getPayments(req.user.sub, query);
+  }
+
+  @Get('me/invoices/:id/document')
+  @Header('Cache-Control', 'no-store')
+  invoiceDocument(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
+    return this.document('invoice', req.user.sub, () => this.billing.getInvoice(req.user.sub, id));
+  }
+
+  @Get('me/payments/:id/receipt')
+  @Header('Cache-Control', 'no-store')
+  receipt(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
+    return this.document('receipt', req.user.sub, () => this.billing.getPayment(req.user.sub, id));
+  }
+
+  private async document(kind: 'invoice' | 'receipt', customerId: number, fetchRecord: () => Promise<any>) {
+    let record: any;
+    try {
+      record = await fetchRecord();
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      if (status === 403 || status === 404) throw new HttpException('Billing document not found', 404);
+      throw new HttpException('Billing documents are temporarily unavailable', 503);
+    }
+    if (!record || Number(record.customerId) !== customerId) throw new HttpException('Billing document not found', 404);
+    return billingDocument(kind, record);
   }
 
   @Get('me/credit')

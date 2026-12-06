@@ -7,6 +7,7 @@ import pinoHttp from 'pino-http';
 import { requireServiceSecret } from './middleware/internal-auth.js';
 import { requestContext } from './middleware/request-context.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
+import { supportBillingMcp } from './modules/support-billing/mcp.routes.js';
 import { invoicesRouter } from './modules/invoices/invoices.routes.js';
 import { paymentsRouter } from './modules/payments/payments.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
@@ -81,6 +82,9 @@ app.get('/health', (req, res) => {
 if (env.DEMO_MODE) {
   app.use('/internal/demo-gateway', rateLimit({ windowMs: 60 * 1000, limit: 60 }), demoGatewayRouter);
 }
+
+// The MCP router authenticates its internal callers before accepting customer scope.
+app.use('/internal/support-billing/mcp', supportBillingMcp);
 
 // All other internal APIs require shared service secret.
 app.use('/internal', requireServiceSecret);

@@ -1,3 +1,4 @@
+import { FieldServicePage } from '../pages/FieldServicePage.jsx';
 import { PasswordSetupPage } from '../pages/PasswordSetupPage.jsx';
 import { StaffPasswordPage } from '../pages/StaffPasswordPage.jsx';
 import { ConnectionHome } from '../pages/ConnectionHome.jsx';
@@ -30,7 +31,9 @@ import { DealersPage } from '../pages/DealersPage.jsx';
 import { DealerDetailsPage } from '../pages/DealerDetailsPage.jsx';
 import { DealerBandwidthPage } from '../pages/DealerBandwidthPage.jsx';
 import { SystemConfigPage } from '../pages/SystemConfigPage.jsx';
+import { DdosDetectionPage } from '../pages/DdosDetectionPage.jsx';
 import { OltDevicesPage } from '../pages/OltDevicesPage.jsx';
+import { TechnicianProfilePage } from '../pages/TechnicianProfilePage.jsx';
 import { TechnicianJobsPage } from '../pages/TechnicianJobsPage.jsx';
 import { canAccess, isDealerRole } from '../lib/access.js';
 import { restoreSession } from '../lib/api.js';
@@ -52,7 +55,7 @@ function Protected() {
   const { pathname, search, hash } = useLocation();
   if (staff) {
     if (staff.mustChangePassword) return <StaffPasswordPage change/>;
-    if (staff.role === 'technician' && pathname !== '/technician-jobs') return <Navigate to="/technician-jobs" replace/>;
+    if (staff.role === 'technician' && !['/technician-jobs', '/technician-profile'].includes(pathname)) return <Navigate to="/technician-jobs" replace/>;
     if (pathname === '/dealer/dashboard' && !isDealerRole(staff.role)) return <Navigate to="/dashboard" replace/>;
     if (isDealerRole(staff.role) && pathname !== '/dealer/dashboard') return <Navigate to="/dealer/dashboard" replace/>;
     return <Outlet/>;
@@ -88,6 +91,8 @@ export const router = createBrowserRouter([
     { path: '/staff', element: <RoleRoute area="staff"><StaffUsersPage/></RoleRoute> },
     { path: '/managers', element: <RoleRoute area="staff"><ManagersPage/></RoleRoute> },
     { path: '/locations', element: <RoleRoute area="locations"><LocationsPage/></RoleRoute> },
+    { path: '/connection-shifts', element: <RoleRoute area="connectionShifts"><FieldServicePage key="shifts"/></RoleRoute> },
+    { path: '/area-service-status', element: <RoleRoute area="fieldService"><FieldServicePage key="notices" notices/></RoleRoute> },
     { path: '/feedback', element: <RoleRoute area="feedback"><FeedbackPage/></RoleRoute> },
     { path: '/complaints', element: <Navigate to="/feedback" replace/> },
     { path: '/billing', element: <RoleRoute area="billing"><BillingDashboardPage/></RoleRoute> },
@@ -98,7 +103,9 @@ export const router = createBrowserRouter([
     { path: '/billing/reports', element: <RoleRoute area="billingReports"><BillingReportsPage/></RoleRoute> },
     { path: '/dealers', element: <RoleRoute area="dealers"><DealersPage/></RoleRoute> },
     { path: '/dealers/:id', element: <RoleRoute areas={['dealers', 'myDealer']}><DealerDetailsPage/></RoleRoute> },
+    { path: '/ddos-detection', element: <RoleRoute area="ddosDetection"><DdosDetectionPage/></RoleRoute> },
     { path: '/noc/olt-devices', element: <RoleRoute area="noc"><OltDevicesPage/></RoleRoute> },
+    { path: '/technician-profile', element: <RoleRoute area="technicianProfile"><TechnicianProfilePage/></RoleRoute> },
     { path: '/technician-jobs', element: <RoleRoute area="technicianJobs"><TechnicianJobsPage/></RoleRoute> },
     { path: '/system-config', element: <RoleRoute area="systemConfig"><SystemConfigPage/></RoleRoute> },
     { path: '/payments', element: <Navigate to="/billing/payments" replace/> },

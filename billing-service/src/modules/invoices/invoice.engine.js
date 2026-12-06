@@ -6,6 +6,7 @@ import { addMoney, asDecimalString, discountAmount, money, minMoney, subMoney } 
 import { notifyCustomer } from '../../integrations/notification.client.js';
 import { syncCustomerProfile, adjustCreditBalance } from '../billing-profiles/billing-profiles.service.js';
 import { queueServiceAction } from '../notifications/service-actions.service.js';
+import { supportSuspensions } from './support-access.js';
 
 async function nextInvoiceNumber(tx) {
   const year = karachiParts().year;
@@ -359,6 +360,7 @@ export async function customerBillingSummary(customerId) {
     creditBalance: money(profile?.creditBalance || 0),
     currentlyDuePkr,
     openInvoiceCount: open.length,
+    supportSuspensions: supportSuspensions(open),
     nextDueAt: nextOpen?.dueAt || null,
     nextInvoice: nextOpen,
     latestPaidInvoice: latestPaid,

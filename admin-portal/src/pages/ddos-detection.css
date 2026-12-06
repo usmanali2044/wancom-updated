@@ -1,0 +1,45 @@
+.ddos-page { max-width: 1220px; margin-inline: auto; }
+.ddos-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.ddos-layout .ddos-panel { display: grid; gap: 18px; margin: 0; padding: clamp(18px, 3vw, 28px); min-width: 0; }
+.ddos-panel h2 { margin: 0; font-size: 21px; }
+.ddos-field { display: grid; min-width: 0; gap: 6px; font-size: 14px; font-weight: 650; }
+.ddos-field input, .ddos-field select { width: 100%; min-width: 0; min-height: 44px; }
+.ddos-select { margin-bottom: 2px; }
+.ddos-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.ddos-details { border-block: 1px solid var(--line); padding-block: 8px; }
+.ddos-details summary { display: list-item; cursor: pointer; min-height: 44px; padding-block: 12px; font-weight: 650; }
+.ddos-details .ddos-fields { padding: 10px 0; }
+.ddos-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.ddos-actions button { min-height: 44px; }
+.ddos-actions button:disabled { cursor: default; opacity: .58; }
+.ddos-output, .ddos-idle { display: grid; gap: 12px; }
+.ddos-output p, .ddos-idle p, .ddos-note { margin: 0; line-height: 1.5; }
+.ddos-verdict { display: flex; align-items: center; gap: 10px; color: #13734f; }
+.ddos-verdict[data-detected="true"], .ddos-error { color: #ad362f; }
+[data-theme="dark"] .ddos-verdict { color: #84d8b1; }
+[data-theme="dark"] .ddos-verdict[data-detected="true"], [data-theme="dark"] .ddos-error { color: #ffada4; }
+.ddos-note { border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; }
+.ddos-load-error { display: grid; gap: 12px; justify-items: start; }
+@media (max-width: 1020px) { .ddos-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 450px) { .ddos-fields { grid-template-columns: minmax(0, 1fr); } .ddos-actions button { width: 100%; } }
+.ddos-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); margin-bottom: 18px; }
+.ddos-overview > div { display: grid; gap: 6px; padding: 14px 20px; }
+.ddos-overview > div + div { border-left: 1px solid var(--line); }
+.ddos-overview span { font-size: 13px; }
+.ddos-verdict { width: fit-content; font-weight: 750; }
+.ddos-output .ddos-result-label { font-weight: 800; font-size: clamp(26px, 4vw, 42px); line-height: 1.1; overflow-wrap: anywhere; }
+.ddos-result-details { display: grid; margin: 0; gap: 12px; }
+.ddos-result-details div { padding-top: 10px; border-top: 1px solid var(--line); }
+.ddos-result-details dt { font-size: 13px; }
+.ddos-result-details dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.ddos-page .ddos-catalog { display: grid; gap: 12px; margin-top: 18px; padding: clamp(18px, 3vw, 28px); }
+.ddos-catalog p { margin: 0; }
+.ddos-catalog-groups { display: grid; gap: 16px; }
+.ddos-catalog-groups h3 { font-size: 14px; margin: 0 0 8px; }
+.ddos-profile-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ddos-profile-buttons button { min-height: 42px; }
+.ddos-profile-buttons button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+@media (max-width: 520px) {
+  .ddos-overview { grid-template-columns: minmax(0, 1fr); }
+  .ddos-overview > div + div { border-left: 0; border-top: 1px solid var(--line); }
+}

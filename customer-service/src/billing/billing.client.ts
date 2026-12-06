@@ -1,3 +1,6 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { SupportInvoice, SupportPayment } from './support-billing';
 import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
@@ -81,6 +84,31 @@ export class BillingClient {
     return data;
   }
 
+  async getSupportBilling(customerId: number, includeInvoice = false, includeLastPayment = false) {
+    const base = this.config.get<string>('BILLING_SERVICE_URL') || 'http://127.0.0.1:3002';
+    const secret = this.config.get<string>('INTERNAL_SERVICE_SECRET');
+    if (!secret) throw new Error('Internal billing authentication is unavailable');
+    const transport = new StreamableHTTPClientTransport(new URL(base.replace(/\/$/, '') + '/internal/support-billing/mcp'), {
+      requestInit: { headers: { ...this.actorHeaders(customerId), 'x-service-secret': secret }, redirect: 'error' },
+    });
+    const client = new Client({ name: 'wancom-customer-support', version: '1.0.0' });
+    const options = { signal: AbortSignal.timeout(4500), timeout: 4500 };
+    try {
+      await client.connect(transport, options);
+      const result = await client.callTool({ name: 'get_customer_billing', arguments: { includeInvoice, includeLastPayment } }, undefined, options);
+      if (result.isError || !result.structuredContent) throw new Error('Billing MCP tool unavailable');
+      return result.structuredContent as {
+        currentlyDuePkr: number;
+        openInvoiceCount: number;
+        supportSuspensions: { invoiceNumber: string }[];
+        invoice: SupportInvoice | null;
+        lastPayment: SupportPayment | null;
+      };
+    } finally {
+      await client.close();
+    }
+  }
+
   async getSummary(customerId: number) {
     const { data } = await this.http.get(`/internal/invoices/customer/${customerId}/summary`, {
       headers: this.actorHeaders(customerId),
@@ -94,6 +122,10 @@ export class BillingClient {
       headers: this.actorHeaders(customerId),
     });
     return data;
+  }
+
+  async getPayment(customerId: number, paymentId: number) {
+    return (await this.http.get('/internal/payments/' + paymentId, { headers: this.actorHeaders(customerId) })).data;
   }
 
   async getCredit(customerId: number) {

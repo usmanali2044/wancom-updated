@@ -33,6 +33,12 @@ else
   if [[ "$ready" != true ]]; then cat tmp/run/mysql.log; exit 1; fi
 fi
 start sentiment "$ROOT/sentiment-service" .venv/bin/python -m uvicorn server:app --env-file .env --host 127.0.0.1 --port 8000
+if [[ -x "$ROOT/ddos-service/.venv/bin/python" ]]; then
+  DDOS_SERVICE_SECRET="$(node --env-file="$ROOT/admin-service/.env" -p 'process.env.DDOS_SERVICE_SECRET || process.env.INTERNAL_SERVICE_SECRET')" \
+    start ddos "$ROOT/ddos-service" .venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8002
+else
+  echo 'DDoS detection is disabled until ddos-service/.venv is set up.'
+fi
 start customer "$ROOT/customer-service" node --watch dist/src/main.js
 start admin "$ROOT/admin-service" node --watch src/server.js
 start billing "$ROOT/billing-service" node src/server.js

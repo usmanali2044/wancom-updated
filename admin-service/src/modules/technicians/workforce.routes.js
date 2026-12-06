@@ -116,7 +116,20 @@ workforceRouter.post('/profiles/:id/terminate', allowRoles('manager'), wrap(asyn
   });
   res.json({ ok: true }); wake();
 }));
-workforceRouter.get('/me', allowRoles('technician'), wrap(async (req, res) => res.json(await prisma.technician.findUnique({ where: { staffId: req.user.id }, include: { staff } }))));
+workforceRouter.get('/me', allowRoles('technician'), wrap(async (req, res) => {
+  // Identity comes only from the authenticated session, never a requested staff ID.
+  const profile = await prisma.technician.findUnique({ where: { staffId: req.user.id }, include: { staff } });
+  if (!profile) return res.status(404).json({ message: 'Your technician profile has not been set up. Contact your manager.' });
+  const today = new Date(pakistanDay() + 'T00:00:00Z');
+  const [branch, manager, areas, leaveCount] = await Promise.all([
+    profile.branchId ? prisma.branch.findUnique({ where: { id: profile.branchId }, select: { id: true, name: true, city: true, location: { select: { name: true } } } }) : null,
+    profile.managerId ? prisma.staffUser.findFirst({ where: { id: profile.managerId, role: 'manager' }, select: { id: true, name: true } }) : null,
+    prisma.area.findMany({ where: { id: { in: Array.isArray(profile.assignedAreaIds) ? profile.assignedAreaIds.filter(Number.isInteger) : [] }, branchId: profile.branchId }, select: { id: true, name: true, city: true, isActive: true }, orderBy: { name: 'asc' } }),
+    prisma.technicianLeave.count({ where: { technicianId: profile.id, status: 'approved', startDate: { lte: today }, endDate: { gte: today } } }),
+  ]);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...profile, branch, manager, areas, onLeave: leaveCount > 0 });
+}));
 workforceRouter.get('/leaves', wrap(async (req, res) => {
   res.json(await prisma.technicianLeave.findMany({ where: req.user.role === 'manager' ? { branchId: { in: req.user.allowedBranchIds || [] } } : { technician: technicianScope(req.user) }, include: { technician: { select: { id: true, managerId: true, staff } } }, orderBy: { createdAt: 'desc' }, take: 200 }));
 }));

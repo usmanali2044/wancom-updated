@@ -146,7 +146,9 @@ function TicketDetail({ row }) {
   if (ticket.isPending) return <LoadingState/>;
   if (ticket.isError) return <ErrorState error={ticket.error}/>;
   return <div className="field-ticket-detail">
-    {ticket.data.messages.map((message, i) => <p key={i}><strong>{message.role === 'user' ? 'Customer' : message.staff ? 'Staff' : 'Assistant'}</strong>{message.content}</p>)}
+    {ticket.data.messages.map((message, i) => <div key={i}><p><strong>{message.role === 'user' ? 'Customer' : message.staff ? 'Staff' : message.source === 'model' ? 'AI assistant' : message.source === 'notice' ? 'Service notice' : 'Assistant'}</strong>{message.content}</p>
+      {message.invoice && <p className="muted">Bill status: {message.invoice.status}. Total Rs {message.invoice.totalPkr}, paid Rs {message.invoice.paidPkr}, balance Rs {message.invoice.balancePkr}. {(message.invoice.items || []).map((item) => `${item.label || item.kind} Rs ${item.amountPkr}`).join('; ')}</p>}
+    </div>)}
     {ticket.data.waitingReason && <p role="status">{ticket.data.waitingReason}</p>}
     {canManageTicket && row.status === 'visit_requested' && (!row.job || row.job.status === 'cancelled') && <div className="field-actions">
       {ticket.data.suggestions.length ? <>

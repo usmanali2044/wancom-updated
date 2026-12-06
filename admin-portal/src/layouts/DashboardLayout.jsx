@@ -14,6 +14,8 @@ const staffNavigation = [
     ['/dashboard', 'Subscriber Analytics', 'overview', 'dashboard'],
     ['/customers', 'Customers', 'customers', 'customers'],
     ['/connection-requests', 'New connections', 'connections', 'connectionRequests'],
+    ['/connection-shifts', 'Connection shift requests', 'connections', 'connectionShifts'],
+    ['/area-service-status', 'Area service status', 'connections', 'fieldService'],
     ['/service-requests', 'Service requests', 'requests', 'serviceRequests'],
     ['/package-engine', 'Packages & add-ons', 'packages', 'packages'],
   ]],
@@ -25,6 +27,7 @@ const staffNavigation = [
     ['/billing/reports', 'Billing reports', 'reports', 'billingReports'],
   ]],
   ['Network and support', [
+    ['/ddos-detection', 'DDoS detection', 'audit', 'ddosDetection'],
     ['/noc/olt-devices', 'OLT devices', 'olt', 'noc'],
     ['/feedback', 'Feedback', 'feedback', 'feedback'],
   ]],
@@ -54,7 +57,7 @@ export function DashboardLayout() {
   const home = fieldPortal ? '/technician-jobs' : dealerPortal ? '/dealer/dashboard' : '/dashboard';
   const portal = fieldPortal ? 'Technician portal' : dealerPortal ? 'Dealer portal' : staff?.role === 'manager' ? 'Branch portal' : 'Staff portal';
   const hasPerformanceDashboard = canAccess(staff?.role, 'companyDashboard');
-  const groups = (fieldPortal ? [['Field operations', [['/technician-jobs', 'My jobs', 'technician', 'technicianJobs']]]] : dealerPortal ? dealerNavigation : staffNavigation)
+  const groups = (fieldPortal ? [['Field operations', [['/technician-jobs', 'My jobs', 'technician', 'technicianJobs'], ['/technician-profile', 'My profile', 'staff', 'technicianProfile']]]] : dealerPortal ? dealerNavigation : staffNavigation)
     .map(([name, links]) => [name, hasPerformanceDashboard && name === 'Subscribers'
       ? [['/dashboard', 'Dashboard', 'reports', 'companyDashboard'], ['/overview', 'Subscriber Analytics', 'overview', 'dashboard'], ...links.slice(1)]
       : links])

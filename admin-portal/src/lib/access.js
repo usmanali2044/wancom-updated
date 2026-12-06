@@ -3,6 +3,8 @@ export const roleAccess = {
   dashboard: ['super_admin', 'admin', 'manager', 'finance', 'noc', 'support', 'technician', 'dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'],
   customers: ['super_admin', 'admin', 'manager', 'finance', 'noc', 'dealer_owner', 'dealer_admin'],
   feedback: ['super_admin', 'admin', 'manager', 'support', 'support_staff'],
+  fieldService: ['super_admin', 'admin', 'manager'],
+  connectionShifts: ['super_admin', 'admin', 'manager'],
   connectionRequests: ['super_admin', 'admin', 'manager'],
   serviceRequests: ['super_admin', 'admin', 'manager', 'support'],
   packages: ['super_admin', 'admin', 'manager', 'finance'],
@@ -15,7 +17,9 @@ export const roleAccess = {
   staff: ['super_admin', 'admin'],
   locations: ['super_admin', 'admin'],
   audit: ['super_admin', 'admin'],
+  ddosDetection: ['super_admin', 'admin'],
   noc: ['super_admin', 'admin', 'noc'],
+  technicianProfile: ['technician'],
   technicianJobs: ['super_admin', 'admin', 'manager', 'technician'],
   systemConfig: ['super_admin'],
 };

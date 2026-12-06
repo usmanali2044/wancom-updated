@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { IsArray, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { InternalServiceGuard } from '../internal-admin/internal-service.guard';
 import { SupportService } from './support.service';
 
@@ -8,6 +8,8 @@ class MessageBody {
   @IsString() @Matches(/^[\s\S]*\S[\s\S]*$/) @MaxLength(1500) text: string;
   @IsString() @Matches(/^[a-zA-Z0-9_-]{8,64}$/) key: string;
 }
+
+class VisitBody { @IsOptional() @IsBoolean() networkIssue?: boolean; }
 
 class RatingBody {
   @IsOptional() @IsInt() @Min(1) @Max(5) rating?: number;
@@ -29,7 +31,7 @@ export class CustomerSupportController {
   @Post(':id/messages') send(@Req() req: { user: { sub: number } }, @Param('id', ParseIntPipe) id: number, @Body() body: MessageBody) {
     return this.support.send(req.user.sub, id, body);
   }
-  @Post(':id/visit') visit(@Req() req: { user: { sub: number } }, @Param('id', ParseIntPipe) id: number) { return this.support.visit(req.user.sub, id); }
+  @Post(':id/visit') visit(@Req() req: { user: { sub: number } }, @Param('id', ParseIntPipe) id: number, @Body() body: VisitBody) { return this.support.visit(req.user.sub, id, body.networkIssue); }
   @Post(':id/reopen') reopen(@Req() req: { user: { sub: number } }, @Param('id', ParseIntPipe) id: number, @Body() body: ReopenBody) { return this.support.reopen(req.user.sub, id, body.reason); }
   @Post(':id/resolve') resolve(@Req() req: { user: { sub: number } }, @Param('id', ParseIntPipe) id: number, @Body() body: RatingBody) {
     return this.support.resolve(req.user.sub, id, body.rating);

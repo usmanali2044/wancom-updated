@@ -6,16 +6,24 @@ import { useUi } from './store/ui';
 import { Theme } from './theme';
 import { BrandMark, Btn, Card, Field, Screen } from './ui';
 
-type Turn = { role: 'user' | 'assistant'; content: string; staff?: boolean };
+type InvoiceSnapshot = {
+  invoiceNumber: string; billingMonth: string | null; dueAt: string; status: string;
+  totalPkr: number; paidPkr: number; balancePkr: number;
+  items: { label: string; amountPkr: number }[];
+  moreItems: boolean;
+  recentPayments: { amountPkr: number; receivedAt: string | null }[];
+};
+
+type Turn = { role: 'user' | 'assistant'; content: string; staff?: boolean; source?: 'model' | 'notice'; invoice?: InvoiceSnapshot; billingAction?: 'pay_bill' };
 type Ticket = {
   id: number; number: string; subject: string; category: 'network' | 'billing' | 'general';
-  state: string; rating?: number; fieldUnavailable?: boolean; jobNumber?: string; messages?: Turn[];
+  paymentRequired?: boolean; aiStatus?: 'available' | 'unavailable' | 'unverified' | 'unknown'; visitRecommended?: boolean; state: string; rating?: number; fieldUnavailable?: boolean; jobNumber?: string; messages?: Turn[];
   queueReason?: string; technician?: { name: string; employeeCode: string }; scheduledAt?: string;
 };
 const endpoint = '/api/customer/me/support';
 const categories = { network: 'Network issue', billing: 'Billing and pricing', general: 'General service query' };
 const states: Record<string, string> = {
-  queued: 'Waiting for technician', blocked: 'Visit blocked', awaiting_approval: 'Awaiting manager review', open: 'Open', awaiting_assignment: 'Awaiting assignment', scheduled: 'Technician assigned',
+  queued: 'Waiting for technician', blocked: 'Visit blocked', awaiting_approval: 'Awaiting manager review', open: 'Open', awaiting_assignment: 'Waiting for technician', scheduled: 'Technician assigned',
   in_progress: 'Visit in progress', completed: 'Field work completed', resolved: 'Resolved',
 };
 
@@ -25,6 +33,35 @@ function TicketState({ t, ticket }: { t: Theme; ticket: Ticket }) {
       {ticket.fieldUnavailable ? 'Visit status unavailable' : states[ticket.state] || ticket.state}
     </Text>
   </View>;
+}
+
+const invoiceMoney = new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR' });
+const invoiceDate = new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeZone: 'Asia/Karachi' });
+const invoiceStatus: Record<string, string> = { issued: 'Unpaid', paid: 'Paid', partial: 'Partially paid', overdue: 'Overdue' };
+
+function InvoiceBreakdown({ t, invoice, openBilling }: { t: Theme; invoice: InvoiceSnapshot; openBilling: () => void }) {
+  return <Card t={t}>
+    <Text accessibilityRole="header" style={[styles.heading, { color: t.text }]}>Invoice details at time of reply</Text>
+    <Text style={{ color: t.text, fontWeight: '800' }}>
+      Bill status: {invoiceStatus[invoice.status] || invoice.status}
+    </Text>
+    <Text style={{ color: t.muted }}>
+      {[invoice.invoiceNumber, invoice.billingMonth].filter(Boolean).join(' · ')}
+    </Text>
+    <Text style={{ color: t.muted }}>Due {invoiceDate.format(new Date(invoice.dueAt))}</Text>
+    {invoice.items.map((item, index) => <View key={index} style={styles.row}>
+      <Text style={{ color: t.text, flex: 1 }}>{item.label}</Text>
+      <Text style={{ color: t.text }}>{invoiceMoney.format(item.amountPkr)}</Text>
+    </View>)}
+    {invoice.moreItems && <Text style={{ color: t.muted }}>See the full breakdown in Bills & payments.</Text>}
+    <Text style={{ color: t.text }}>Invoice total {invoiceMoney.format(invoice.totalPkr)}</Text>
+    <Text style={{ color: t.text }}>Paid {invoiceMoney.format(invoice.paidPkr)}</Text>
+    <Text style={{ color: t.text, fontWeight: '800' }}>Balance {invoiceMoney.format(invoice.balancePkr)}</Text>
+    {invoice.recentPayments.map((payment, index) => <Text key={index} style={{ color: t.muted }}>
+      Verified payment {invoiceMoney.format(payment.amountPkr)}{payment.receivedAt ? ' · ' + invoiceDate.format(new Date(payment.receivedAt)) : ''}
+    </Text>)}
+    <Btn t={t} kind="ghost" label="Open Bills & payments" onPress={openBilling}/>
+  </Card>;
 }
 
 export function SupportScreen({ t }: { t: Theme }) {
@@ -94,8 +131,9 @@ export function SupportScreen({ t }: { t: Theme }) {
     {detail && ticket.isError && !row ? <Btn t={t} kind="ghost" label="Retry ticket" onPress={() => { void ticket.refetch(); }}/> : null}
     {row ? <Card t={t} tone="mint">
       <View style={styles.row}><Text style={[styles.heading, { color: t.text }]}>{categories[row.category]}</Text><TicketState t={t} ticket={row}/></View>
+      {['unavailable', 'unverified'].includes(row.aiStatus || '') && <Text accessibilityLiveRegion="polite" style={{ color: t.warning }}>{row.aiStatus === 'unverified' ? 'AI response could not be verified. Your message is saved for staff review; you can request a network visit if needed.' : 'AI assistant temporarily unavailable. Your ticket is saved; you can leave a message for staff or request a network visit.'}</Text>}
       {row.jobNumber ? <Text style={{ color: t.muted }}>Visit reference {row.jobNumber}</Text> : null}
-      {row.state === 'awaiting_assignment' && !row.fieldUnavailable ? <Text style={{ color: t.muted }}>Your visit request is with the field team.</Text> : null}
+      {row.state === 'awaiting_assignment' && !row.fieldUnavailable ? <Text style={{ color: t.muted }}>Your visit request is saved. Assignment status will update here.</Text> : null}
       {row.queueReason && <Text style={{ color: t.muted }}>{row.queueReason}</Text>}
       {row.technician && <Text style={{ color: t.text }}>Assigned technician: {row.technician.name} · {row.technician.employeeCode}</Text>}
       {row.rating ? <Text style={{ color: t.muted }}>Support rating {row.rating}/5</Text> : null}
@@ -103,19 +141,22 @@ export function SupportScreen({ t }: { t: Theme }) {
       <Text style={[styles.heading, { color: t.text }]}>Tell us what’s happening</Text>
       <Text style={{ color: t.muted }}>Your message starts a ticket. Please leave out passwords and identity numbers.</Text>
     </Card> : null}
-    {row?.messages?.map((message, index) => <View key={index}
-      style={[styles.bubble, { alignSelf: message.role === 'user' ? 'flex-end' : 'flex-start', backgroundColor: message.role === 'user' ? t.soft : t.card, borderColor: t.border }]}>
-      <Text style={{ color: t.accent, fontSize: 12, fontWeight: '800' }}>{message.role === 'user' ? 'You' : message.staff ? 'WANCOM staff' : 'WANCOM support'}</Text>
+    {row?.messages?.map((message, index) => <View key={index}>
+      <View style={[styles.bubble, { alignSelf: message.role === 'user' ? 'flex-end' : 'flex-start', backgroundColor: message.role === 'user' ? t.soft : t.card, borderColor: t.border }]}>
+      <Text style={{ color: t.accent, fontSize: 12, fontWeight: '800' }}>{message.role === 'user' ? 'You' : message.staff ? 'WANCOM staff' : message.source === 'model' ? 'WANCOM AI support' : message.source === 'notice' ? 'WANCOM service notice' : 'WANCOM support'}</Text>
       <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>{message.content}</Text>
+      </View>
+      {message.billingAction === 'pay_bill' && <Btn t={t} label="Pay Bill" onPress={() => go('bill')}/>}
+      {message.invoice && <InvoiceBreakdown t={t} invoice={message.invoice} openBilling={() => go('bill')}/>}
     </View>)}
     {request.isError ? <Text accessibilityLiveRegion="polite" style={{ color: t.danger, marginBottom: 10 }}>Could not update the ticket. Please try again.</Text> : null}
     {editable && !closing ? <Card t={t}>
       <Field t={t} value={text} onChange={setText} placeholder="Your message" multiline maxLength={1500}/>
       <Btn t={t} label={detail ? 'Send message' : 'Send and create ticket'} disabled={!text.trim()} loading={request.isPending} onPress={send}/>
     </Card> : null}
-    {row?.category === 'network' && ['open', 'awaiting_assignment', 'queued'].includes(row.state) && !closing && !row.fieldUnavailable ?
-      <Btn t={t} kind="ghost" label={row.state === 'open' ? 'Request a visit' : 'Check technician availability'} disabled={request.isPending}
-        onPress={() => request.mutate({ suffix: '/' + row.id + '/visit', data: {} })}/> : null}
+    {!row?.paymentRequired && (row?.category === 'network' || row?.category === 'general' && ['unavailable', 'unverified'].includes(row.aiStatus || '')) && ['open', 'awaiting_assignment', 'queued'].includes(row.state) && !closing && !row.fieldUnavailable ?
+      <Btn t={t} kind="ghost" label={row.state === 'open' ? 'Request a network visit' : 'Check technician availability'} disabled={request.isPending}
+        onPress={() => request.mutate({ suffix: '/' + row.id + '/visit', data: { networkIssue: true } })}/> : null}
     {row?.category === 'network' && ['completed', 'resolved'].includes(row.state) && <Card t={t}><Text style={{ color: t.text, fontWeight: '800' }}>Still having the same issue?</Text><Field t={t} value={text} onChange={setText} placeholder="Describe what is still wrong" multiline maxLength={1500}/><Btn t={t} label="Report issue still unresolved" kind="ghost" disabled={request.isPending || text.trim().length < 5} onPress={() => request.mutate({ suffix: '/' + row.id + '/reopen', data: { reason: text.trim() } })}/></Card>}
     {row && ['open', 'completed'].includes(row.state) ? <View style={{ marginTop: 9 }}>
       {closing ? <Card t={t}>

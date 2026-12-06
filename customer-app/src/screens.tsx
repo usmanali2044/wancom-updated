@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AreaServiceStatus } from './FieldServiceScreens';
+import { BillingDownload } from './BillingDownload';
 import { api, mbps, signOut, statusHint, statusLabel } from './lib/api';
+import { downloadInternet } from './lib/speed-download';
 import { refreshBilling } from './lib/billing';
 import { checkoutProvider } from './lib/checkout-options';
 import type { PackageInfo } from './store/auth';
 import { useUi } from './store/ui';
 import { Theme } from './theme';
-import { BrandMark, Btn, Card, Field, Screen, StatRing } from './ui';
+import { BrandMark, Btn, Card, Field, Screen, TransferIcon, TransferStat } from './ui';
 
 function useMe() {
   return useQuery({
@@ -74,6 +77,7 @@ export function HomeScreen({ t }: { t: Theme }) {
           {me?.city ? <Text style={[accountStyles.label, { color: t.accent }]}>{me.city}</Text> : null}
           <Text accessibilityRole="header" style={[accountStyles.homeName, { color: t.text }]}>{me?.fullName ?? 'My connection'}</Text>
         </View>
+        <AreaServiceStatus t={t}/>
         {account.isError && !me ? <Card t={t}>
           <Text style={{ color: t.text, marginBottom: 9 }}>Your account details are temporarily unavailable.</Text>
           <Btn t={t} label="Retry account" kind="ghost" onPress={() => { void account.refetch(); }} />
@@ -108,8 +112,8 @@ export function HomeScreen({ t }: { t: Theme }) {
         {last ? <>
           <Text style={[accountStyles.sectionTitle, { color: t.text, marginVertical: 8 }]}>Last speed test</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <StatRing t={t} label="Download" value={String(last.downloadMbps)} unit="Mbps" />
-            <StatRing t={t} label="Upload" value={String(last.uploadMbps)} unit="Mbps" />
+            <TransferStat t={t} direction="download" value={String(last.downloadMbps)} unit="Mbps" />
+            <TransferStat t={t} direction="upload" value={String(last.uploadMbps)} unit="Mbps" />
           </View>
         </> : null}
       </View>
@@ -195,7 +199,7 @@ export function ActivityScreen({ t }: { t: Theme }) {
           <Card t={t}>
             <Text accessibilityRole="header" style={[accountStyles.sectionTitle, { color: t.text }]}>Daily usage</Text>
             {[...rows].reverse().map((row) => <BillLine key={row.id} t={t} label={formatDate(row.usageDate)}
-              value={'↓ ' + Number(row.downloadGb).toFixed(2) + ' GB · ↑ ' + Number(row.uploadGb).toFixed(2) + ' GB'} />)}
+              value={Number(row.downloadGb).toFixed(2) + ' GB down · ' + Number(row.uploadGb).toFixed(2) + ' GB up'} />)}
           </Card>
         </>}
       <Card t={t}>
@@ -229,6 +233,11 @@ export function MoreScreen({ t }: { t: Theme }) {
   ];
   return (
     <Screen t={t} title="More">
+      <Card t={t}>
+        <Text style={{ color: t.text, fontWeight: '800' }}>Connection Shift Request</Text>
+        <Text style={{ color: t.muted }}>Start an application to shift your connection.</Text>
+        <Btn t={t} label="Request Shift" onPress={() => go('shift')} />
+      </Card>
       <Card t={t}>
         <Text style={{ color: t.text, fontWeight: '800' }}>WhatsApp Chat</Text>
         <Text style={{ color: t.muted }}>Talk to WANCOM support</Text>
@@ -370,6 +379,7 @@ export function AddonsScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
 }
 
 export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
+  const go = useUi((state) => state.go);
   const back = useUi((s) => s.back);
   const [phase, setPhase] = useState<'idle' | 'ping' | 'download' | 'upload' | 'done'>('idle');
   const [live, setLive] = useState(0);
@@ -379,12 +389,6 @@ export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
 
   const fmt = (n: number) => Number(Math.min(n, 9999).toFixed(1));
 
-  /** Real internet download (Cloudflare). Localhost API would show fake 100–1000+ Mbps. */
-  const downloadInternet = async (bytes: number) => {
-    const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}&r=${Date.now()}`);
-    if (!res.ok) throw new Error(`Download failed (${res.status})`);
-    return res.arrayBuffer();
-  };
 
   const run = async () => {
     setResult(null);
@@ -456,6 +460,11 @@ export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
 
   return (
     <Screen t={t} title="Speed test" onBack={asTab ? undefined : back}>
+      <Card t={t}>
+        <Text style={{ color: t.text, fontWeight: '800' }}>Wi-Fi Room Check</Text>
+        <Text style={{ color: t.muted }}>Compare speed near your router and in different rooms.</Text>
+        <Btn t={t} kind="ghost" label="Open room check" disabled={running} onPress={() => go('wifiRooms')}/>
+      </Card>
       <Card t={t} tone="mint">
         <View style={{ alignItems: 'center', paddingVertical: 5 }}>
           <View
@@ -505,6 +514,9 @@ export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
                 alignItems: 'center',
               }}
             >
+              {k === 'Download' || k === 'Upload' ? (
+                <TransferIcon direction={k === 'Download' ? 'download' : 'upload'} color={t.accent} />
+              ) : <View style={{ height: 22 }} />}
               <Text style={{ color: t.muted, fontWeight: '700', fontSize: 12 }}>{k}</Text>
               <Text style={{ color: t.text, fontWeight: '900', fontSize: 15, marginTop: 4, textAlign: 'center' }}>{v}</Text>
             </View>
@@ -513,7 +525,17 @@ export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
         <Text style={{ color: t.muted, marginTop: 12, marginBottom: 8, fontWeight: '800' }}>Recent tests</Text>
         {(hist.data ?? []).slice(0, 5).map((r: any) => (
           <Card t={t} key={r.id}>
-            <Text style={{ color: t.text }}>↓ {r.downloadMbps} Mbps · ↑ {r.uploadMbps} Mbps · {r.pingMs ?? '-'} ms</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <TransferIcon direction="download" color={t.accent} />
+                <Text accessibilityLabel={`Download ${r.downloadMbps} megabits per second`} style={{ color: t.text }}>{r.downloadMbps} Mbps</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <TransferIcon direction="upload" color={t.accent} />
+                <Text accessibilityLabel={`Upload ${r.uploadMbps} megabits per second`} style={{ color: t.text }}>{r.uploadMbps} Mbps</Text>
+              </View>
+              <Text style={{ color: t.text }}>Ping {r.pingMs ?? '—'} ms</Text>
+            </View>
             <Text style={{ color: t.muted }}>{new Date(r.testedAt).toLocaleString()}</Text>
           </Card>
         ))}
@@ -721,14 +743,16 @@ export function BillScreen({ t }: { t: Theme }) {
     queryKey: ['bill'], queryFn: getBill,
     refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : 10000,
   });
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [paymentPage, setPaymentPage] = useState(1);
   const invoices = useQuery({
-    queryKey: ['invoices'],
-    queryFn: async () => (await api.get('/api/customer/me/invoices')).data,
+    queryKey: ['invoices', invoicePage],
+    queryFn: async () => (await api.get('/api/customer/me/invoices', { params: { page: invoicePage } })).data,
     refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : 10000,
   });
   const payments = useQuery({
-    queryKey: ['payments'],
-    queryFn: async () => (await api.get('/api/customer/me/payments')).data,
+    queryKey: ['payments', paymentPage],
+    queryFn: async () => (await api.get('/api/customer/me/payments', { params: { page: paymentPage } })).data,
     refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : false,
   });
   const credit = useQuery({
@@ -817,24 +841,39 @@ export function BillScreen({ t }: { t: Theme }) {
 
       <Card t={t}>
         <Text style={[accountStyles.sectionTitle, { color: t.text }]}>Invoice history</Text>
-        {(invoices.data?.items || []).slice(0, 6).map((inv: any) => (
+        {(invoices.data?.items || []).map((inv: any) => (
+          <View key={inv.id}>
           <BillLine key={inv.id} t={t} label={inv.invoiceNumber} value={inv.status === 'paid' ? 'Paid' : `${formatPkr(inv.balanceDue)} · ${inv.status}`} />
+          <BillingDownload t={t} label="Download invoice PDF" path={'invoices/' + inv.id + '/document'}/>
+          </View>
         ))}
+        <BillingPages t={t} page={invoicePage} pages={invoices.data?.pages} onChange={setInvoicePage}/>
         {!invoices.data?.items?.length ? <Text style={{ color: t.muted }}>{invoices.isError ? 'Invoice history unavailable.' : invoices.isPending ? 'Loading invoices…' : 'No invoices yet.'}</Text> : null}
       </Card>
 
       <Card t={t}>
         <Text style={[accountStyles.sectionTitle, { color: t.text }]}>Payment history</Text>
-        {(payments.data?.items || []).slice(0, 6).map((p: any) => (
+        {(payments.data?.items || []).map((p: any) => (
           <View key={p.id} style={{ marginBottom: 8 }}>
             <Text style={{ color: t.text, fontWeight: '700' }}>{formatPkr(p.amount)} · {p.status}</Text>
             <Text style={{ color: t.muted }}>{p.paymentNumber} · {p.method === 'safepay_sandbox' ? 'Safepay (Test Mode)' : p.method}</Text>
+            {p.status === 'succeeded' ? <BillingDownload t={t} label="Download receipt PDF" path={'payments/' + p.id + '/receipt'}/> : null}
           </View>
         ))}
+        <BillingPages t={t} page={paymentPage} pages={payments.data?.pages} onChange={setPaymentPage}/>
         {!payments.data?.items?.length ? <Text style={{ color: t.muted }}>{payments.isError ? 'Payment history unavailable.' : payments.isPending ? 'Loading payments…' : 'No payments yet.'}</Text> : null}
       </Card>
     </Screen>
   );
+}
+
+function BillingPages({ t, page, pages, onChange }: { t: Theme; page: number; pages?: number; onChange: (page: number) => void }) {
+  if (page === 1 && (!pages || pages <= 1)) return null;
+  return <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+    <Btn t={t} kind="ghost" label="Newer" disabled={page <= 1} onPress={() => onChange(page - 1)}/>
+    <Text style={{ color: t.muted }}>Page {page}</Text>
+    <Btn t={t} kind="ghost" label="Older" disabled={!pages || page >= pages} onPress={() => onChange(page + 1)}/>
+  </View>;
 }
 
 export function ProfileScreen({ t }: { t: Theme }) {

@@ -1,17 +1,25 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import type { SupportInvoice, SupportPayment } from '../billing/support-billing';
+import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, SupportTicket } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { Category, fallback, Turn, triage } from './triage';
+import { AccountContext, Category, Decision, fallback, replyLanguage, Turn, triage } from './triage';
+import { verifiedPaymentHold, paymentHoldMessage } from './billing-access';
+import { billingFlow, verifiedBillingReply } from './billing-review';
+import { BillingClient } from '../billing/billing.client';
 
 type Message = { text: string; key: string };
 type Job = { supportTicketId: number; jobNumber: string; status: string; queueReason?: string; scheduledAt?: string; technician?: { name: string; employeeCode: string } };
 const reference = (id: number) => 'WC-' + String(id).padStart(6, '0');
 const conversation = (row: SupportTicket) => row.messages as Turn[];
-const visibleTurns = (row: SupportTicket) => conversation(row).map(({ role, content, staff }) => ({ role, content, staff }));
+const visibleTurns = (row: SupportTicket, includeInvoice = false) => conversation(row).map(
+  ({ role, content, staff, source, visitRecommended, invoice, billingAction }) => ({
+    role, content, staff, source, visitRecommended, ...(includeInvoice && invoice ? { invoice } : {}), ...(includeInvoice && billingAction ? { billingAction } : {}),
+  }),
+);
 
 @Injectable()
 export class SupportService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, @Optional() private readonly billing?: BillingClient) {}
 
   private async own(customerId: number, id: number) {
     const row = await this.db.supportTicket.findFirst({ where: { id, customerId } });
@@ -34,11 +42,16 @@ export class SupportService {
   }
 
   private show(row: SupportTicket, job?: Job, fieldUnavailable = false) {
+    const currentJob = row.status === 'visit_requested' && job?.status !== 'cancelled' ? job : undefined;
+    const lastAssistant = [...conversation(row)].reverse().find((t) => t.role === 'assistant' && !t.staff);
     return {
+      paymentRequired: lastAssistant?.reason === 'billing_payment_required',
+      aiStatus: ['billing_payment_required', 'visit_request_recorded', 'verified_billing_guidance', 'guided_troubleshooting'].includes(lastAssistant?.reason || '') ? 'unknown' : lastAssistant?.source === 'notice' ? (/endpoint|provider|model_unavailable/.test(lastAssistant.reason || '') ? 'unavailable' : 'unverified') : lastAssistant?.source === 'model' ? 'available' : 'unknown',
+      visitRecommended: lastAssistant?.visitRecommended === true,
       id: row.id, number: reference(row.id), subject: row.subject, category: row.category,
-      state: row.status === 'visit_requested' ? job && job.status !== 'cancelled' ? job.status : 'awaiting_assignment' : row.status,
-      fieldUnavailable, jobNumber: job?.jobNumber, rating: row.rating, createdAt: row.createdAt, updatedAt: row.updatedAt,
-      queueReason: job?.queueReason, technician: job?.technician, scheduledAt: job?.scheduledAt,
+      state: row.status === 'visit_requested' ? currentJob?.status || 'awaiting_assignment' : row.status,
+      fieldUnavailable, jobNumber: currentJob?.jobNumber, rating: row.rating, createdAt: row.createdAt, updatedAt: row.updatedAt,
+      queueReason: currentJob?.queueReason, technician: currentJob?.status === 'queued' ? undefined : currentJob?.technician, scheduledAt: currentJob?.scheduledAt,
     };
   }
 
@@ -52,7 +65,7 @@ export class SupportService {
   async get(customerId: number, id: number) {
     const row = await this.own(customerId, id);
     const jobs = row.status === 'visit_requested' ? await this.field('status', { ids: [id] }) : [];
-    return { ...this.show(row, jobs?.[0], jobs === null), messages: visibleTurns(row) };
+    return { ...this.show(row, jobs?.[0], jobs === null), messages: visibleTurns(row, true) };
   }
 
   async create(customerId: number, body: Message) {
@@ -89,10 +102,121 @@ export class SupportService {
     return this.get(customerId, id);
   }
 
+  private async billingContext(customerId: number, includeInvoice = false, includeLastPayment = false) {
+    const account: AccountContext = {};
+    let paymentRequired = false;
+    let invoice: SupportInvoice | null = null;
+    let lastPayment: SupportPayment | null = null;
+    if (!this.billing) return { account, paymentRequired, invoice, lastPayment };
+    try {
+      const summary = await this.billing.getSupportBilling(customerId, includeInvoice, includeLastPayment);
+      const due = summary.currentlyDuePkr == null ? NaN : Number(summary.currentlyDuePkr);
+      const count = summary.openInvoiceCount == null ? NaN : Number(summary.openInvoiceCount);
+      account.billing = { status: 'verified', ...(Number.isFinite(due) ? { currentlyDuePkr: due } : {}), ...(Number.isFinite(count) ? { openInvoiceCount: count } : {}) };
+      const customer = await this.db.customer.findUnique({ where: { id: customerId }, select: { status: true } });
+      const history = customer && ['suspended', 'expired'].includes(customer.status)
+        ? await this.db.customerHistory.findFirst({ where: { customerId, action: 'status_changed' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { detail: true } }) : null;
+      paymentRequired = verifiedPaymentHold(customer, history?.detail, summary);
+      account.billing.serviceStatus = customer?.status || 'unknown';
+      account.billing.paymentHold = paymentRequired ? 'confirmed' : 'not_confirmed';
+      invoice = summary.invoice ?? null;
+      lastPayment = summary.lastPayment ?? null;
+      if (invoice) {
+        const { invoiceNumber: _reference, items, ...facts } = invoice;
+        account.invoice = { ...facts, items: items.map(({ kind, amountPkr }) => ({ kind, amountPkr })) };
+      }
+    } catch {
+      // Fail open for support, but never assert that the customer owes money.
+      account.billing = { status: 'unavailable' };
+    }
+    return { account, paymentRequired, invoice, lastPayment };
+  }
+
+  private async paidPackageUsed(customerId: number, payment: SupportPayment | null): Promise<boolean> {
+    const invoice = payment?.invoice;
+    if (payment?.status !== 'succeeded' || !invoice?.includesPackage || invoice.status !== 'paid' || !invoice.paidAt) return false;
+    const paidAt = new Date(invoice.paidAt);
+    // Billing period dates are Karachi calendar dates stored as date-only values.
+    const karachiOffsetMs = 5 * 60 * 60 * 1000;
+    const dayMs = 24 * 60 * 60 * 1000;
+    const start = new Date(Math.max(Date.parse(invoice.periodStart) - karachiOffsetMs, paidAt.getTime()));
+    const end = new Date(Date.parse(invoice.periodEnd) + dayMs - karachiOffsetMs);
+    if (!(start < end)) return false;
+    try {
+      const session = await this.db.radiusSession.findFirst({
+        where: { customerId, startedAt: { gte: start }, lastUpdateAt: { lt: end },
+          OR: [{ inputOctets: { gt: 0n } }, { outputOctets: { gt: 0n } }] },
+        select: { id: true },
+      });
+      if (session) return true;
+      // Daily totals can include traffic before settlement on the same day.
+      const firstFullDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + 1));
+      const usage = await this.db.usageDaily.findFirst({
+        where: { customerId, usageDate: { gte: firstFullDay, lte: new Date(end.getTime() - dayMs) },
+          OR: [{ downloadMb: { gt: 0 } }, { uploadMb: { gt: 0 } }] },
+        select: { id: true },
+      });
+      return Boolean(usage);
+    } catch {
+      return false;
+    }
+  }
+
+  private async registeredAddonNames(customerId: number): Promise<string[] | null> {
+    const now = new Date();
+    try {
+      const rows = await this.db.customerAddon.findMany({
+        where: {
+          customerId, status: 'active',
+          AND: [
+            { OR: [{ startedAt: null }, { startedAt: { lte: now } }] },
+            { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+          ],
+        },
+        select: { addonType: { select: { name: true } } },
+        orderBy: { addonCode: 'asc' },
+      });
+      return rows.map(({ addonType }) => addonType.name);
+    } catch {
+      return null;
+    }
+  }
+
   private async reply(row: SupportTicket, turns: Turn[]) {
-    const decision = await triage(turns, row.category as Category);
-    const messages: Turn[] = [...turns, { role: 'assistant', content: decision.visit
-      ? 'This looks like it may need an on-site visit. WANCOM will check for an available technician.' : decision.reply }];
+    // Check the authenticated account on every turn, including short follow-ups.
+    const latest = turns.findLast((turn) => turn.role === 'user')?.content || '';
+    const flow = billingFlow(latest);
+    const asksForInvoice = Boolean(flow) || /\b(?:bill|billing|invoice|charges?|payments?|paid|refund|balance|dues?|rasid|raseed)\b/i.test(latest);
+    const { account, paymentRequired, invoice, lastPayment } = await this.billingContext(row.customerId, asksForInvoice, flow === 'refund');
+    const policyReply = flow ? verifiedBillingReply({
+      flow,
+      romanUrdu: replyLanguage(turns) === 'Roman Urdu',
+      invoice,
+      lastPayment,
+      billingVerified: account.billing?.status === 'verified',
+      balancePkr: typeof account.billing?.currentlyDuePkr === 'number' ? account.billing.currentlyDuePkr : undefined,
+      packageUsed: flow === 'refund' && await this.paidPackageUsed(row.customerId, lastPayment),
+      registeredAddons: flow === 'addon' ? await this.registeredAddonNames(row.customerId) : null,
+    }) : undefined;
+    const network = fallback(turns, row.category as Category).category === 'network';
+    let decision: Decision;
+    if (policyReply) {
+      decision = { category: 'billing', reply: policyReply.reply, visit: false, assisted: false, source: 'notice', reason: 'verified_billing_guidance' };
+    } else if (paymentRequired && network) {
+      decision = { category: 'network', reply: paymentHoldMessage(replyLanguage(turns) === 'Roman Urdu'),
+        visit: false, assisted: false, source: 'notice', reason: 'billing_payment_required' };
+    } else {
+      decision = await triage(turns, row.category as Category, account);
+    }
+    if (paymentRequired && (decision.visit || decision.visitRecommended || decision.category === 'network')) {
+      decision = { category: 'network', reply: paymentHoldMessage(replyLanguage(turns) === 'Roman Urdu'),
+        visit: false, assisted: false, source: 'notice', reason: 'billing_payment_required', visitRecommended: false };
+    }
+    const shownInvoice = invoice && decision.category === 'billing' && (flow === 'statement' || !policyReply?.action) ? invoice : undefined;
+    const messages: Turn[] = [...turns, { role: 'assistant', content: decision.reply,
+      source: decision.source, reason: decision.reason, model: decision.model, visitRecommended: decision.visitRecommended === true,
+      ...(shownInvoice ? { invoice: shownInvoice } : {}),
+      ...(policyReply?.action === 'pay_bill' ? { billingAction: 'pay_bill' as const } : {}) }];
     const saved = await this.db.supportTicket.updateMany({
       where: { id: row.id, revision: row.revision, status: 'open' },
       data: { category: decision.category, messages, status: decision.visit ? 'visit_requested' : 'open', revision: { increment: 1 } },
@@ -100,10 +224,12 @@ export class SupportService {
     if (saved.count && decision.visit) await this.field('assign', { ticketId: row.id });
   }
 
-  async visit(customerId: number, id: number) {
+  async visit(customerId: number, id: number, networkIssue = false) {
     const row = await this.own(customerId, id);
-    if (row.category !== 'network' || row.status === 'resolved') throw new BadRequestException('Visits are available for open network tickets');
-    await this.db.supportTicket.updateMany({ where: { id, status: 'open' }, data: { status: 'visit_requested', revision: { increment: 1 } } });
+    const offlineManualNetwork = networkIssue && row.category === 'general' && [...conversation(row)].reverse().find((t) => t.role === 'assistant' && !t.staff)?.source === 'notice';
+    if (row.category !== 'network' && !offlineManualNetwork || row.status === 'resolved') throw new BadRequestException('Visits are available for open network tickets');
+    if (row.status === 'open' && (await this.billingContext(customerId)).paymentRequired) throw new BadRequestException(paymentHoldMessage(false));
+    await this.db.supportTicket.updateMany({ where: { id, status: 'open' }, data: { category: 'network', status: 'visit_requested', revision: { increment: 1 } } });
     await this.field('assign', { ticketId: id });
     return this.get(customerId, id);
   }
@@ -149,7 +275,7 @@ export class SupportService {
     const row = await this.db.supportTicket.findUnique({ where: { id }, include: { customer: { select: { fullName: true, city: true, areaId: true, address: true, phone: true } } } });
     if (!row) throw new NotFoundException('Ticket not found');
     return { id, number: reference(id), subject: row.subject, category: row.category, status: row.status, customerId: row.customerId,
-      customer: row.customer, messages: visibleTurns(row) };
+      customer: row.customer, messages: visibleTurns(row, true) };
   }
 
   async staffReply(id: number, text: string) {

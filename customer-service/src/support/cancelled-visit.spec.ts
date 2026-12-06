@@ -1,5 +1,6 @@
 import { SupportService } from './support.service';
 jest.mock('../prisma/prisma.service', () => ({ PrismaService: class {} }));
+jest.mock('../billing/billing.client', () => ({ BillingClient: class {} }));
 
 describe('Cancelled visits keep customer complaints open', () => {
   function fixture() {

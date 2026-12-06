@@ -10,6 +10,8 @@ const schema = z.object({
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_DAYS: z.coerce.number().default(7),
   CUSTOMER_SERVICE_URL: z.string().url().default('http://localhost:3000'),
+  DDOS_SERVICE_URL: z.string().url().default('http://127.0.0.1:8002'),
+  DDOS_SERVICE_SECRET: z.string().min(16).optional(),
   BILLING_SERVICE_URL: z.string().url().default('http://127.0.0.1:3002'),
   INTERNAL_SERVICE_SECRET: z.string().min(16),
   ADMIN_PORTAL_ORIGIN: z.string().default('http://localhost:5173'),

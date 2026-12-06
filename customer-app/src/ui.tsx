@@ -176,22 +176,33 @@ export function Field({
   );
 }
 
-export function StatRing({
+export function TransferIcon({ direction, color }: { direction: 'download' | 'upload'; color: string }) {
+  const uploading = direction === 'upload';
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.transferIcon}>
+      <View style={[styles.transferShaft, { backgroundColor: color, top: uploading ? 5 : 3 }]} />
+      <View style={[styles.transferHead, { borderColor: color, top: uploading ? 4 : 8, transform: [{ rotate: uploading ? '225deg' : '45deg' }] }]} />
+      <View style={[styles.transferTray, { borderColor: color }]} />
+    </View>
+  );
+}
+
+export function TransferStat({
   t,
-  label,
+  direction,
   value,
   unit,
 }: {
   t: Theme;
-  label: string;
+  direction: 'download' | 'upload';
   value: string;
   unit?: string;
 }) {
   return (
     <View style={[styles.stat, { backgroundColor: t.card, borderColor: t.border }]}>
-      <View style={[styles.ring, { borderColor: t.teal }]} />
+      <TransferIcon direction={direction} color={t.accent} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: t.muted, fontWeight: '700' }}>{label}</Text>
+        <Text style={{ color: t.muted, fontWeight: '700' }}>{direction === 'download' ? 'Download' : 'Upload'}</Text>
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '900' }}>
           {value} {unit}
         </Text>
@@ -226,10 +237,13 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
     borderRadius: 2,
     borderWidth: 1,
-    padding: 14,
+    padding: 12,
   },
-  ring: { width: 42, height: 42, borderRadius: 2, borderWidth: 3 },
+  transferIcon: { width: 22, height: 22 },
+  transferShaft: { position: 'absolute', left: 10, width: 2, height: 11, borderRadius: 1 },
+  transferHead: { position: 'absolute', left: 7, width: 8, height: 8, borderRightWidth: 2, borderBottomWidth: 2 },
+  transferTray: { position: 'absolute', top: 14, left: 3, width: 16, height: 6, borderWidth: 2, borderTopWidth: 0, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
 });

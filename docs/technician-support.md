@@ -30,6 +30,10 @@ Job operations are read-only for Admin/SuperAdmin: they can view visits, notes, 
 
 ## Complaints and chatbot
 
+Every open customer-chat turn is now sent to the configured model, including billing, identity, off-topic questions and troubleshooting. The model owns classification, conversational replies and visit recommendations. The backend supplies the capped conversation, confirmed symptom facts, curated application knowledge and, for billing queries, a whitelisted authenticated customer's verified billing summary. State checks no longer select canned troubleshooting replies. Output validation rejects unsupported operational claims, repeated answered questions, private-data requests and unverified amounts; one corrective model attempt is allowed. Failure produces an explicitly labelled service notice, never simulated AI advice.
+
+Assistant messages persist source (`model` or `notice`), model identifier, validation reason and visit recommendation in the existing JSON conversation. The app labels AI replies and service notices separately; legacy messages have unknown source and are not relabelled as model output. With inference unavailable, ticket registration/staff messages and explicit manual network-visit requests remain available. No visit is silently assigned from an offline notice. Model-recommended visits require customer confirmation; eligibility and actual assignment stay in the Admin backend. Neither this layer nor a passing mocked test proves the fine-tuned model's quality; live evaluation is required.
+
 Customer messages create numbered tickets, are classified, and receive troubleshooting. The model may recommend an on-site visit for network issues. The application—not the model—selects a technician using operational records. Billing/general queries remain with support staff. Customers can request a network visit explicitly if the model is unavailable. Android shows the queue reason, assigned technician name/employee ID and progress, and offers resolution confirmation, optional rating and reopening when an issue remains unresolved.
 
 Configure the model on Customer Service only:
@@ -40,7 +44,7 @@ TRIAGE_ENDPOINT_URL=https://your-running-endpoint/v1/chat/completions
 TRIAGE_MODEL=askarikzm/university_llm-gguf
 ```
 
-Set `TRIAGE_HF_TOKEN` only if authorization is required. The endpoint is called only when a customer sends a message requiring chatbot triage, not for queue retries, assignments, leave, chat, reports, billing or portal navigation. Development and operational workflows work with the endpoint off; basic keyword intake is used during inference outages. Model hosting/cold-start lifecycle is controlled separately in Hugging Face. Recent conversation text is pattern-redacted for common phone/CNIC/email/URL/IP patterns; subscriber records and credentials are not added to model prompts.
+Set `TRIAGE_HF_TOKEN` only if authorization is required. The endpoint is called only when a customer sends a message requiring chatbot triage, not for queue retries, assignments, leave, manager–technician messages, reports, bill-payment operations or portal navigation. Billing questions inside customer support chat do use inference. Development and operational workflows work with the endpoint off; an explicit unavailable notice is shown during inference outages; category hints are only used for manual intake, not AI diagnosis. Model hosting/cold-start lifecycle is controlled separately in Hugging Face. Recent conversation text is pattern-redacted for common phone/CNIC/email/URL/IP patterns; raw subscriber records and credentials are not added to model prompts. Only whitelisted customer-owned billing aggregates may be included, with verified/unavailable status.
 
 ## Installation approval and payment
 
@@ -75,3 +79,31 @@ WORKFORCE_DB_TEST=true node --test tests/technician-workflow.integration.test.js
 ```
 
 Live model responses and physical-device interaction must be verified separately from unit/integration tests. Never treat fallback responses as proof that Hugging Face inference is working.
+
+## Live evaluation — 5 December 2026
+
+See [support-model-evaluation.json](support-model-evaluation.json) for the measured results and remaining failures. The latest 31-case regression run passed 25 automated contracts and failed 6; manual review found further weak wording. This is not a general accuracy estimate or a production-readiness pass. Application tests and isolated live dispatch flow passed, but the model still needs cleaned training examples and re-fine-tuning. Rejected output is labelled as an unverified service notice; provider failures are labelled unavailable. Neither is counted as a successful AI answer.
+
+Reproduce synthetic live tests after configuring the endpoint and building Customer Service:
+
+```sh
+npm --prefix customer-service run build
+node customer-service/scripts/check-live-support.cjs
+node customer-service/scripts/check-live-dialogues.cjs
+```
+
+These scripts create no customers, tickets or technician assignments. They send synthetic prompts to the configured endpoint and save reports under tmp. A failing exit code is intentional when model-quality checks fail.
+
+### Billing-first support check (5 December 2026)
+
+Every open support turn now fetches the authenticated customer's billing summary and current service status. Network troubleshooting is paused with an explicitly labelled **service notice** only when current suspended/expired status has matching billing-service history and an unpaid invoice whose grace period passed and whose suspension was applied. An outstanding balance alone (which can include future invoices), manual suspension, missing history, an active connection or unavailable billing cannot establish a non-payment outage. Old records without matching evidence remain unconfirmed.
+
+This is an authoritative billing check, not an AI-generated diagnosis; the payment notice works with the hosted model paused. Normal technical replies still require the model. Only aggregate billing/status facts reach inference; customer profile and invoice references remain server-side. New manual visit requests are also checked; already dispatched work is not cancelled by this feature. After paying, send another support message to refresh the check; payment must be verified and service activated before the hold clears. Disputed or already-paid charges should go to the branch manager.
+
+Validation for this change: FYP Customer Service 107 tests passed; FYP.V3 116 passed; Billing Service 27 passed with 2 environment-dependent integration tests skipped. Both Customer Service builds and both mobile support-screen type/lint checks passed. No live inference was requested because the model was paused. These results do not replace the separately documented model-quality evaluation.
+
+### Technician self profile (6 December 2026, FYP.V3)
+
+Technicians can open **My profile** from the portal sidebar at `/technician-profile`. The read-only page shows their employee photo (or initials), personal/contact details, CNIC, employee ID, username, joining date, employment/account status, current availability or approved leave, reporting manager, branch/location, skills and assigned service areas. Missing details have explicit empty states; corrections remain with staff.
+
+The existing `/api/technician-jobs/me` endpoint derives identity only from the authenticated session, enriches branch/manager/coverage names, and never includes staff password hashes. No editing or access to the staff directory is granted. Real HTTP fixture tests verify another staff ID cannot change the returned identity, manager/anonymous access is denied, and private staff credentials are absent. Portal production build, Admin Service regression tests (44 passed; database test separately passed), and profile-component desktop/mobile visual checks completed.

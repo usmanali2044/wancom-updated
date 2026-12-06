@@ -2,6 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, StatusBar as NativeStatusBar, StyleSheet, Text, View } from 'react-native';
+import { ConnectionShiftScreen } from './src/FieldServiceScreens';
+import { AreaNoticeNotifications } from './src/area-notifications';
+import { WifiRoomCheckScreen } from './src/WifiRoomCheckScreen';
 import { SupportScreen } from './src/SupportScreen';
 import { api } from './src/lib/api';
 import { parseCheckoutReturn, refreshBilling } from './src/lib/billing';
@@ -322,6 +325,8 @@ function Shell() {
     password: <PasswordScreen t={t} />,
     devices: <DevicesScreen t={t} />,
     bill: <BillScreen t={t} />,
+    shift: <ConnectionShiftScreen t={t} />,
+    wifiRooms: <WifiRoomCheckScreen t={t} />,
     profile: <ProfileScreen t={t} />,
     activity: <ActivityScreen t={t} />,
     feedback: <FeedbackScreen t={t} />,
@@ -336,6 +341,7 @@ function Shell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <AreaNoticeNotifications/>
       <View style={{ flex: 1 }}>{screen ? stack[screen] : tabs[tab]}</View>
       {screen || keyboardVisible ? null : <Tabs t={t} />}
       <StatusBar style={t.mode === 'dark' ? 'light' : 'dark'} />

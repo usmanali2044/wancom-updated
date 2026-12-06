@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CustomerFieldController, StaffFieldController } from './field-service/field.controller';
 import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
@@ -28,6 +29,6 @@ import { SentimentModule } from './sentiment/sentiment.module';
     InternalBillingModule,
     BillingModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, CustomerFieldController, StaffFieldController],
 })
 export class AppModule {}

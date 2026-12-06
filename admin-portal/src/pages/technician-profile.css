@@ -1,0 +1,29 @@
+.tech-self-profile { display: grid; gap: 20px; max-width: 1120px; margin-inline: auto; }
+.tech-self-profile .panel { margin: 0; min-width: 0; }
+.tech-self-identity { display: flex; align-items: center; gap: 24px; padding: 28px; }
+.tech-self-photo { width: 112px; height: 132px; object-fit: cover; border-radius: 12px; flex-shrink: 0; }
+.tech-self-initials { display: grid; place-items: center; background: var(--surface-muted, #e4f1eb); color: var(--text, #173b32); font-size: 32px; font-weight: 700; }
+.tech-self-identity > div { min-width: 0; }
+.tech-self-identity h2 { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.tech-self-identity p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.tech-self-kicker { font-size: 14px; font-weight: 600; }
+.tech-self-availability { display: inline-block; padding: 6px 12px; border: 1px solid currentColor; border-radius: 20px; font-size: 14px; }
+.tech-self-section { padding: 28px; }
+.tech-self-section h2 { margin: 0 0 24px; font-size: 21px; }
+.tech-self-section h3 { font-size: 16px; margin: 24px 0 12px; }
+.tech-self-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; margin: 0; }
+.tech-self-fields > div { min-width: 0; }
+.tech-self-fields dt { font-size: 14px; margin-bottom: 7px; opacity: .8; }
+.tech-self-fields dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tech-self-skills { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; }
+.tech-self-skills li { padding: 8px 12px; border: 1px solid var(--border, #d6e5df); border-radius: 6px; }
+.tech-self-areas { padding: 0; list-style: none; margin-bottom: 0; }
+.tech-self-areas li { display: grid; gap: 5px; padding: 14px 0; border-bottom: 1px solid var(--border, #d6e5df); overflow-wrap: anywhere; }
+.tech-self-areas li:last-child { border-bottom: 0; }
+.tech-self-areas span, .tech-self-help { font-size: 14px; line-height: 1.6; }
+.tech-self-help { margin: 0; }
+@media (max-width: 600px) {
+  .tech-self-fields { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .tech-self-section, .tech-self-identity { padding: 20px; }
+  .tech-self-identity { align-items: flex-start; flex-direction: column; gap: 18px; }
+}

@@ -1,0 +1,8 @@
+.field-service { display: grid; gap: 14px; }
+.field-service > button, .field-panel button { justify-self: start; width: fit-content; }
+.field-panel { padding: 20px; border: 1px solid var(--border, #d5e4db); border-radius: 8px; display: grid; gap: 12px; }
+.field-panel h2, .field-panel p { margin: 0; }
+.field-panel form, .field-panel label, .field-detail { display: grid; gap: 10px; }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.field-panel textarea { min-height: 80px; }
+.field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
