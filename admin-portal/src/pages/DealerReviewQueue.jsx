@@ -58,7 +58,7 @@ export function DealerReviewQueue() {
       {queue.payments.length ? <div className="table-wrap"><table>
         <thead><tr><th>Dealer</th><th>Bill month</th><th>Amount</th><th>Reference</th><th>Receipt</th><th>Submitted</th>{queue.canVerify && <th>Action</th>}</tr></thead>
         <tbody>{queue.payments.map((row) => <tr key={row.id}>
-          <td><Link to={`/dealers/${row.dealer.id}`}>{row.dealer.businessName}</Link><small className="block">{row.dealer.code}</small></td>
+          <td><Link to={`/dealers/${row.dealer.id}`}>{row.dealer.businessName}</Link></td>
           <td>{row.forMonth || '—'}</td><td>{pkr.format(row.amount)}<small className="block">{row.paymentMethod.replaceAll('_', ' ')}</small></td>
           <td>{row.transactionRef || row.paymentRef}</td>
           <td>{row.hasReceipt ? <button type="button" className="ghost compact" onClick={() => setReceipt(row)}>View receipt</button> : 'No image attached'}</td>
@@ -71,7 +71,7 @@ export function DealerReviewQueue() {
       {queue.requests.length ? <div className="table-wrap"><table>
         <thead><tr><th>Dealer</th><th>Requested capacity</th><th>Quoted monthly bill</th><th>Submitted</th>{queue.canReview && <th>Action</th>}</tr></thead>
         <tbody>{queue.requests.map((row) => <tr key={row.id}>
-          <td><Link to={`/dealers/${row.dealer.id}`}>{row.dealer.businessName}</Link><small className="block">{row.dealer.code}</small></td>
+          <td><Link to={`/dealers/${row.dealer.id}`}>{row.dealer.businessName}</Link></td>
           <td>{row.mbps} Mbps{row.note && <small className="block">{row.note}</small>}</td>
           <td>{pkr.format(row.mbps * Number(row.unitRate))}</td><td>{date.format(new Date(row.createdAt))}</td>
           {queue.canReview && <td><button className="primary compact" type="button" onClick={() => bandwidthDecision(row, 'approved')}>Approve</button>{' '}

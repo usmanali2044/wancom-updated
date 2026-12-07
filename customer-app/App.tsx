@@ -13,10 +13,8 @@ import {
   AddonsScreen,
   BillScreen,
   FeedbackScreen,
-  DevicesScreen,
   HomeScreen,
   MoreScreen,
-  NasScreen,
   PackageScreen,
   PasswordScreen,
   ProfileScreen,
@@ -321,9 +319,7 @@ function Shell() {
   }, []);
   const stack: Record<string, ReactElement> = {
     package: <PackageScreen t={t} />,
-    nas: <NasScreen t={t} />,
     password: <PasswordScreen t={t} />,
-    devices: <DevicesScreen t={t} />,
     bill: <BillScreen t={t} />,
     shift: <ConnectionShiftScreen t={t} />,
     wifiRooms: <WifiRoomCheckScreen t={t} />,

@@ -24,3 +24,8 @@ export type SupportPayment = {
     includesPackage: boolean;
   } | null;
 };
+
+export type SupportAdvance = {
+  availableCreditPkr: number;
+  latestAdvancePkr: number | null;
+};

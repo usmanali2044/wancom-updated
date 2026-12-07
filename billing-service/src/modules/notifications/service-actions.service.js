@@ -2,7 +2,6 @@ import { prisma } from '../../db/prisma.js';
 import { patchServiceStatus, postRenewalApplied } from '../../integrations/customer-service.client.js';
 import { notifyCustomer } from '../../integrations/notification.client.js';
 import { writeAudit } from '../../lib/audit.js';
-import { getBillingNumber } from '../jobs-api/billing-settings.service.js';
 
 export async function queueServiceAction({ customerId, action, reason, invoiceId = null }) {
   const recent = await prisma.serviceAction.findFirst({
@@ -34,14 +33,9 @@ export async function processServiceAction(actionRow) {
   try {
     let applied = true;
     if (activating) {
-      const configuredGrace = await getBillingNumber('billing.grace_days', 3);
-      const graceDays = Number.isInteger(configuredGrace) && configuredGrace >= 0 && configuredGrace <= 30
-        ? configuredGrace
-        : 3;
       await postRenewalApplied(actionRow.customerId, {
         invoiceId: actionRow.invoiceId,
         reason: actionRow.reason,
-        graceDays,
       });
     } else {
       const result = await patchServiceStatus(actionRow.customerId, {
@@ -76,7 +70,7 @@ export async function processServiceAction(actionRow) {
             email: profile?.email,
             message: activating
               ? 'Your WANCOM service has been activated / renewed after payment.'
-              : 'Your WANCOM service has been suspended due to unpaid dues after the grace period.',
+              : 'Your WANCOM service has been suspended due to unpaid overdue dues.',
           }, tx);
         }
         await writeAudit({
@@ -129,27 +123,21 @@ export async function enforceServiceStatus() {
   const overdue = await prisma.invoice.findMany({
     where: {
       status: 'overdue',
+      dueAt: { lte: now },
       onboardingCustomerId: null,
       radiusSuspended: false,
       balanceDue: { gt: 0 },
     },
   });
 
-  let queued = 0;
   for (const invoice of overdue) {
-    const graceDays = invoice.graceDays ?? 3;
-    const graceDeadline = new Date(invoice.dueAt);
-    graceDeadline.setUTCDate(graceDeadline.getUTCDate() + graceDays);
-    if (now >= graceDeadline) {
-      await queueServiceAction({
-        customerId: invoice.customerId,
-        action: 'suspend',
-        reason: `Grace period exceeded for invoice ${invoice.invoiceNumber}`,
-        invoiceId: invoice.id,
-      });
-      queued += 1;
-    }
+    await queueServiceAction({
+      customerId: invoice.customerId,
+      action: 'suspend',
+      reason: `Payment overdue for invoice ${invoice.invoiceNumber}`,
+      invoiceId: invoice.id,
+    });
   }
   await retryPendingServiceActions();
-  return { queued };
+  return { queued: overdue.length };
 }

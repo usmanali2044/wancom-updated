@@ -1,29 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownToLine, CircleAlert, Clock3, FileText, RefreshCw, Users } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowDownToLine, CircleAlert, FileText, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { ErrorState, LoadingState } from '../components/LoadingState.jsx';
 import { CityMark } from '../components/CityMark.jsx';
 import { PageHeader } from '../components/PageHeader.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
-import { useAuthStore } from '../stores/authStore.js';
 
 export function BillingDashboardPage() {
-  const role = useAuthStore((s) => s.staff?.role);
-  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['billing-dashboard'],
     queryFn: async () => (await api.get('/billing/dashboard')).data,
   });
-  const generate = useMutation({
-    mutationFn: () => api.post('/billing/jobs/generate-monthly', {}),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['billing-dashboard'] }),
-  });
-  const enforce = useMutation({
-    mutationFn: () => api.post('/billing/jobs/enforce-status', {}),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['billing-dashboard'] }),
-  });
-
   if (query.isLoading) return <LoadingState />;
   if (query.error) return <ErrorState error={query.error} />;
   const d = query.data;
@@ -33,23 +21,10 @@ export function BillingDashboardPage() {
       <PageHeader
         title="Billing overview"
         description="Track invoices, collections and overdue balances."
-        actions={
-          ['super_admin', 'admin'].includes(role) ? (
-            <div className="header-actions" style={{ display: 'flex', gap: 8 }}>
-              <button className="ghost" onClick={() => generate.mutate()} disabled={generate.isPending}>
-                <RefreshCw size={16} /> Generate monthly invoices
-              </button>
-              <button className="primary" onClick={() => enforce.mutate()} disabled={enforce.isPending}>
-                Enforce service status
-              </button>
-            </div>
-          ) : null
-        }
       />
       <div className="metric-grid billing-overview-metrics">
         <article className="metric teal"><div><span>Issued this month</span><strong>Rs {d.totalIssuedThisMonth}</strong></div><FileText aria-hidden="true"/></article>
         <article className="metric green"><div><span>Collected</span><strong>Rs {d.totalCollected}</strong></div><ArrowDownToLine aria-hidden="true"/></article>
-        <article className="metric amber"><div><span>Outstanding</span><strong>Rs {d.outstandingAmount}</strong></div><Clock3 aria-hidden="true"/></article>
         <article className="metric red"><div><span>Overdue</span><strong>Rs {d.overdueAmount}</strong></div><CircleAlert aria-hidden="true"/></article>
         <article className="metric navy"><div><span>Overdue customers</span><strong>{d.counts?.overdueCustomers ?? 0}</strong></div><Users aria-hidden="true"/></article>
       </div>
@@ -62,7 +37,6 @@ export function BillingDashboardPage() {
                 <h3><CityMark city={city} size={28} />{city}</h3>
                 <dl>
                   <dt>Collected</dt><dd>Rs {values.collected}</dd>
-                  <dt>Outstanding</dt><dd>Rs {values.outstanding}</dd>
                 </dl>
               </article>
             ))}

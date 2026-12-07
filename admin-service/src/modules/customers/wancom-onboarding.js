@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { mobileNumber } from '../../lib/phone.js';
 export const isWancomOperator = (user) => ['super_admin', 'admin'].includes(user.role) || user.role === 'manager' && !user.dealerId;
 const fail = (message) => Object.assign(new Error(message), { status: 400 });
 const id = z.coerce.number().int().positive();
 const input = z.object({
-  fullName: z.string().trim().min(2).max(120), password: z.string().min(6).max(72),
-  cnic: z.string().trim(), phone: z.string().trim(), email: z.string().trim().email().max(120),
-  address: z.string().trim().max(1000).optional(), status: z.enum(['active', 'expired', 'suspended']).optional(),
+  fullName: z.string().trim().min(2).max(120), submissionKey: z.uuid().optional(),
+  cnic: z.string().trim(), phone: mobileNumber, email: z.string().trim().email().max(120),
+  address: z.string().trim().min(8).max(400),
   packageId: id, managerId: id, areaId: id, dealerId: z.null().optional(),
 });
 async function directBranches(db) {
@@ -44,7 +46,7 @@ export async function resolveWancomAssignment(raw, db) {
   if (!branch) throw fail('Assign this manager to one active WANCOM branch and location first');
   const area = await db.area.findFirst({ where: { id: body.areaId, branchId: branch.id, dealerId: null, isActive: true } });
   if (!area || area.city && area.city !== branch.city) throw fail('Select an active coverage area belonging to this manager’s branch');
-  return { ...body, city: branch.city, dealerId: null, branchId: branch.id, areaId: area.id, managerName: manager.name, managerUsername: manager.username };
+  return { ...body, submissionKey: body.submissionKey ?? randomUUID(), areaName: area.name, latitude: null, longitude: null, city: branch.city, dealerId: null, branchId: branch.id, areaId: area.id, managerName: manager.name, managerUsername: manager.username };
 }
 export async function wancomCustomerAssignment(customer, db) {
   const [branch, area, managers] = await Promise.all([

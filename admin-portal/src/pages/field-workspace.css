@@ -49,13 +49,9 @@
 .technician-record-fields > div { display:grid; align-content:start; gap:5px; min-width:0; }
 .technician-record-fields dt, .technician-record-fields dd { overflow-wrap:anywhere; line-height:1.5; }
 .technician-record-fields dd { margin:0; }
-.technician-record-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
-.technician-record-actions:empty { display:none; }
-.technician-record-actions button { max-width:100%; white-space:normal; }
 .technician-record-termination { border-top:1px solid var(--line); padding-top:20px; }
 @media (max-width:510px) {
   .technician-record .technician-record-fields { grid-template-columns:minmax(0,1fr); gap:16px; }
-  .technician-record-actions button { width:100%; }
 }
 .field-chat { max-height:450px; overflow:auto; display:grid; gap:12px; padding:8px; }
 .field-chat article { padding:14px; background:var(--subtle, var(--white)); border:1px solid var(--line); border-radius:8px; max-width:85%; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -64,7 +60,7 @@
 .field-table { overflow-x:auto; }
 .field-table table { width:100%; border-collapse:collapse; }
 .field-table th, .field-table td { padding:12px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
-.field-workspace .technician-registration-fields { border:0; padding:0; display:grid; gap:16px; }
+.field-profile .technician-registration-fields { border:0; padding:0; display:grid; gap:16px; }
 .technician-success-icon, .technician-email-sent { color:var(--teal); }
 .technician-registered-dialog { gap:18px; }
 .technician-registered-dialog h2 { margin:0; }

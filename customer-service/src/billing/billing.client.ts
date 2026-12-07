@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { SupportInvoice, SupportPayment } from './support-billing';
+import type { SupportAdvance, SupportInvoice, SupportPayment } from './support-billing';
 import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
@@ -84,7 +84,7 @@ export class BillingClient {
     return data;
   }
 
-  async getSupportBilling(customerId: number, includeInvoice = false, includeLastPayment = false) {
+  async getSupportBilling(customerId: number, includeInvoice = false, includeLastPayment = false, includeAdvance = false) {
     const base = this.config.get<string>('BILLING_SERVICE_URL') || 'http://127.0.0.1:3002';
     const secret = this.config.get<string>('INTERNAL_SERVICE_SECRET');
     if (!secret) throw new Error('Internal billing authentication is unavailable');
@@ -95,7 +95,7 @@ export class BillingClient {
     const options = { signal: AbortSignal.timeout(4500), timeout: 4500 };
     try {
       await client.connect(transport, options);
-      const result = await client.callTool({ name: 'get_customer_billing', arguments: { includeInvoice, includeLastPayment } }, undefined, options);
+      const result = await client.callTool({ name: 'get_customer_billing', arguments: { includeInvoice, includeLastPayment, ...(includeAdvance ? { includeAdvance } : {}) } }, undefined, options);
       if (result.isError || !result.structuredContent) throw new Error('Billing MCP tool unavailable');
       return result.structuredContent as {
         currentlyDuePkr: number;
@@ -103,6 +103,7 @@ export class BillingClient {
         supportSuspensions: { invoiceNumber: string }[];
         invoice: SupportInvoice | null;
         lastPayment: SupportPayment | null;
+        advance?: SupportAdvance;
       };
     } finally {
       await client.close();

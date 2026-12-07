@@ -293,9 +293,12 @@ bandwidthRouter.post('/:id/bandwidth/payments', checkPaymentDealer, (req, res, n
     await lockedDealer(tx, dealerId);
     const bill = await tx.dealerBandwidthBill.findFirst({ where: { id: input.billId, dealerId } });
     if (!bill) throw fail(404, 'Bandwidth bill not found');
-    const pending = await tx.dealerIspPayment.aggregate({ where: { bandwidthBillId: bill.id, verificationStatus: 'pending' }, _sum: { amount: true } });
-    const available = bill.amount.minus(bill.paidAmount).minus(pending._sum.amount ?? 0);
-    if (available.lt(input.amount)) throw fail(409, 'Amount exceeds the balance available after pending payments');
+    const balance = bill.amount.minus(bill.paidAmount);
+    if (balance.lte(0) || !balance.eq(input.amount)) throw fail(409, 'Pay the full outstanding bill balance');
+    const pending = await tx.dealerIspPayment.findFirst({
+      where: { bandwidthBillId: bill.id, verificationStatus: 'pending' }, select: { id: true },
+    });
+    if (pending) throw fail(409, 'A payment is already awaiting verification for this bill');
     if (await tx.dealerIspPayment.findFirst({ where: { dealerId, transactionRef: input.transactionRef, verificationStatus: { not: 'rejected' } }, select: { id: true } })) {
       throw fail(409, 'This payment reference is already in use');
     }
@@ -322,7 +325,10 @@ export async function reviewBandwidthPayment(req, payment, decision) {
     if (!result.count) throw fail(409, 'This payment has already been reviewed');
     if (decision.status === 'verified') {
       const bill = await tx.dealerBandwidthBill.findUniqueOrThrow({ where: { id: payment.bandwidthBillId } });
-      if (bill.dealerId !== payment.dealerId || bill.paidAmount.plus(payment.amount).gt(bill.amount)) throw fail(409, 'Payment exceeds the bill balance');
+      const balance = bill.amount.minus(bill.paidAmount);
+      if (bill.dealerId !== payment.dealerId || balance.lte(0) || !balance.eq(payment.amount)) {
+        throw fail(409, 'Payment must cover the full outstanding bill balance');
+      }
       await tx.dealerBandwidthBill.update({ where: { id: bill.id }, data: { paidAmount: { increment: payment.amount } } });
     }
     await audit(req, `dealer.payment_${decision.status}`, 'dealer_isp_payment', payment.id, { dealerId: payment.dealerId }, tx);

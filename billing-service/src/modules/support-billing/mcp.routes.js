@@ -85,13 +85,20 @@ supportBillingMcp.post('/', asyncHandler(async (req, res) => {
   const server = new McpServer({ name: 'wancom-support-billing', version: '1.0.0' });
   server.registerTool('get_customer_billing', {
     description: 'Read the authenticated customer billing summary and optionally their latest issued invoice.',
-    inputSchema: z.strictObject({ includeInvoice: z.boolean().optional(), includeLastPayment: z.boolean().optional() }),
+    inputSchema: z.strictObject({ includeInvoice: z.boolean().optional(), includeLastPayment: z.boolean().optional(), includeAdvance: z.boolean().optional() }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ includeInvoice, includeLastPayment }) => {
-    const [summary, invoice, lastPayment] = await Promise.all([
+  }, async ({ includeInvoice, includeLastPayment, includeAdvance }) => {
+    const [summary, invoice, lastPayment, advances] = await Promise.all([
       customerBillingSummary(customerId),
       includeInvoice ? invoiceDetails(customerId) : null,
       includeLastPayment ? lastPaymentDetails(customerId) : null,
+      includeAdvance ? prisma.$queryRaw`
+        SELECT ledger.amount FROM credit_ledger ledger
+        INNER JOIN payments payment ON payment.id = ledger.payment_id AND payment.customer_id = ledger.customer_id
+        WHERE ledger.customer_id = ${customerId} AND ledger.type = 'advance_payment'
+          AND payment.status = 'succeeded' AND ledger.amount > 0
+        ORDER BY ledger.created_at DESC, ledger.id DESC LIMIT 1
+      ` : null,
     ]);
     const result = {
       currentlyDuePkr: summary.currentlyDuePkr,
@@ -99,6 +106,12 @@ supportBillingMcp.post('/', asyncHandler(async (req, res) => {
       supportSuspensions: summary.supportSuspensions,
       invoice,
       lastPayment,
+      ...(includeAdvance ? {
+        advance: {
+          availableCreditPkr: summary.creditBalance,
+          latestAdvancePkr: advances[0] ? Number(advances[0].amount) : null,
+        },
+      } : {}),
     };
     return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
   });

@@ -7,7 +7,7 @@ import { asyncHandler as wrap } from '../../lib/async-handler.js';
 import { prisma } from '../../lib/prisma.js';
 import { audit } from '../../lib/audit.js';
 import { allowRoles } from '../../middleware/auth.js';
-import { assignTicket, availableProfiles, dayInPakistan, jobNumber, jobTypes, linkedJob, publicJob, rankTechnicians, serializable, dispatchJob, event, retryQueue } from './assignment.js';
+import { assignTicket, linkedJob, publicJob, serializable, event, retryQueue } from './assignment.js';
 import { assignmentWindow, jobScope } from './policy.js';
 import { attachments, workforceRouter } from './workforce.routes.js';
 const manage = allowRoles('super_admin', 'admin', 'manager');
@@ -76,44 +76,16 @@ technicianRouter.get('/tickets/:id', manage, wrap(async (req, res) => {
   const ticket = await scopedTicket(req);
   const area = ticket.customer.areaId ? await prisma.area.findUnique({ where: { id: ticket.customer.areaId }, include: { branch: true } }) : null;
   const reason = area?.branch ? assignmentWindow(area.branch) : 'Coverage area has no active branch';
-  const ranked = ticket.status === 'visit_requested' && !reason ? rankTechnicians(await availableProfiles(prisma, ...dayInPakistan(), area.branchId), area.id, 'repair', undefined, area.branchId) : [];
-  res.json({ ...ticket, waitingReason: reason, suggestions: ranked.map((p) => ({ id: p.id, name: p.staff.name, jobsToday: p._count.jobs })) });
+  res.json({ ...ticket, waitingReason: reason });
 }));
 technicianRouter.post('/tickets/:id/reply', allowRoles('manager'), wrap(async (req, res) => {
   const ticket = await scopedTicket(req); const body = z.object({ text: z.string().trim().min(1).max(1500) }).parse(req.body);
   const { data } = await customerService.post('/support/' + ticket.id + '/reply', body);
   await audit(req, 'support_ticket.replied', 'support_ticket', ticket.id, {}); res.json(data);
 }));
-technicianRouter.post('/tickets/:id/assign', allowRoles('manager'), wrap(async (req, res) => {
-  const ticket = await scopedTicket(req);
-  const body = z.object({ technicianId: id.optional(), reason: z.string().trim().min(5).max(500).optional() }).parse(req.body);
-  if (body.technicianId && !body.reason) return res.status(400).json({ message: 'Provide a reason for selecting or reassigning a technician' });
-  const job = await assignTicket(ticket, body.technicianId, req.user.id, body.reason); res.json(publicJob(job));
-}));
-technicianRouter.get('/customers', manage, wrap(async (req, res) => {
-  const search = z.string().trim().max(80).parse(req.query.search || ''); if (!search) return res.json([]);
-  const { data } = await customerService.get('/customers', { params: { search, pageSize: 10, ...(req.user.role === 'manager' ? { branchIds: (req.user.allowedBranchIds || []).join(',') } : {}) } });
-  let rows = data.items;
-  if (req.user.role === 'manager') rows = rows.filter((c) => req.user.allowedBranchIds?.includes(c.branchId));
-  res.json(rows.map(({ id, fullName, username, city, areaId }) => ({ id, fullName, username, city, areaId })));
-}));
-technicianRouter.post('/', allowRoles('manager'), wrap(async (req, res) => {
-  const body = z.object({ technicianId: id.optional(), customerId: id, jobType: z.enum(jobTypes), description: z.string().trim().max(1500).optional(), scheduledAt: z.iso.datetime({ offset: true }) }).parse(req.body);
-  const { data: customer } = await customerService.get('/customers/' + body.customerId);
-  const area = customer.areaId ? await prisma.area.findFirst({ where: { id: customer.areaId, isActive: true }, include: { branch: true } }) : null;
-  if (!area?.branch || req.user.role === 'manager' && !req.user.allowedBranchIds?.includes(area.branchId)) return res.status(404).json({ message: 'Customer coverage not found in your branch' });
-  const row = await prisma.technicianJob.create({ data: { customerId: body.customerId, jobType: body.jobType, description: body.description,
-    jobNumber: jobNumber(), scheduledAt: new Date(body.scheduledAt), status: 'queued', branchId: area.branchId, areaId: area.id,
-    customerName: customer.fullName, customerPhone: customer.phone, address: customer.address, city: customer.city, createdBy: req.user.id } });
-  await event(prisma, row.id, 'queued', req.user.id);
-  const result = await dispatchJob(row.id, assignmentWindow(area.branch) || row.scheduledAt > new Date() ? undefined : body.technicianId, req.user.id, 'Manual visit creation'); res.status(201).json(result);
-}));
-technicianRouter.post('/:id/reassign', allowRoles('manager'), wrap(async (req, res) => {
-  const body = z.object({ technicianId: id, reason: z.string().trim().min(5).max(500) }).parse(req.body);
-  const job = await prisma.technicianJob.findFirst({ where: { id: id.parse(req.params.id), ...jobScope(req.user) } });
-  if (!job) return res.status(404).json({ message: 'Job not found' });
-  res.json(await dispatchJob(job.id, body.technicianId, req.user.id, body.reason));
-}));
+technicianRouter.post(['/', '/tickets/:id/assign', '/:id/reassign'], (req, res) => {
+  res.status(403).json({ message: 'Technician visits are assigned automatically.' });
+});
 technicianRouter.post('/:id/installation-review', allowRoles('manager'), wrap(async (req, res) => {
   const body = z.object({ decision: z.enum(['approved', 'rejected']), reason: z.string().trim().min(5).max(1500) }).parse(req.body);
   const job = await prisma.technicianJob.findFirst({ where: { id: id.parse(req.params.id), ...jobScope(req.user), connectionId: { not: null }, status: { in: ['awaiting_approval', 'approving', 'completed'] } } });

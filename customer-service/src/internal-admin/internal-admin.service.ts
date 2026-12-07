@@ -269,6 +269,7 @@ export class InternalAdminService {
     if (![branchId, areaId].every((value) => Number.isSafeInteger(value) && value > 0) || (dealerId !== null && (!Number.isSafeInteger(dealerId) || dealerId <= 0))) {
       throw new BadRequestException('Branch and area IDs must be positive integers; a dealer ID is only used for dealer-managed customers');
     }
+    if (dealerId === null) throw new BadRequestException('Submit a connection application for new WANCOM customers');
     const status = this.status(body.status);
     const passwordHash = await bcrypt.hash(body.password, 10);
     try {

@@ -86,6 +86,11 @@ test('local workforce: auth, branch isolation, dispatch, leave, chat, status, an
       assert.equal((await call('/technician-jobs/tickets/1/assign', observer, 'POST', {})).status, 403);
       assert.equal((await call('/technician-jobs/tickets/1/reply', observer, 'POST', { text: 'Observer reply' })).status, 403);
     }
+    for (const path of ['/technician-jobs', '/technician-jobs/tickets/1/assign', '/technician-jobs/' + outside.id + '/reassign']) {
+      const response = await call(path, ma, 'POST', { technicianId: t1.id, reason: 'Manual assignment disabled' });
+      assert.equal(response.status, 403);
+      assert.equal(response.data.message, 'Technician visits are assigned automatically.');
+    }
     assert.equal((await call('/technician-jobs/' + outside.id, ma, 'PATCH', { status: 'in_progress' })).status, 403, 'manager cannot record technician progress');
     const cancelled = await makeJob(a, { technicianId: t1.id, status: 'scheduled' });
     assert.equal((await call('/technician-jobs/' + cancelled.id, ma, 'PATCH', { status: 'cancelled' })).status, 400);
@@ -145,7 +150,28 @@ test('local workforce: auth, branch isolation, dispatch, leave, chat, status, an
     assert.equal((await call('/technician-jobs', tok2)).status, 401);
     assert.ok(await login(t2.staff, password + 'Reset'));
     const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=';
-    const registration = await call('/technician-jobs/profiles', ad, 'POST', { name: 'Registered fixture technician', email: 'registered@' + key + '.invalid', phone: '03001234567', cnic: '12345-1234567-1', address: 'Fixture street number 1', emergencyContact: 'Fixture relative 03001234568', joinedAt: today, branchId: b.id, managerId: b.manager.id, skills: ['repair'], assignedAreaIds: [b.area.id], photo });
+    const registrationInput = { name: 'Registered fixture technician', email: 'registered@' + key + '.invalid', phone: '03001234567', cnic: '12345-1234567-1', address: 'Fixture street number 1', emergencyContact: 'Fixture relative 03001234568', joinedAt: today, branchId: b.id, managerId: b.manager.id, skills: ['repair'], assignedAreaIds: [b.area.id], photo };
+    for (const role of ['noc', 'finance', 'support']) {
+      const response = await call('/staff', ad, 'POST', { name: 'Legacy role fixture', email: 'legacy@' + key + '.invalid', password, role });
+      if (response.status === 201) staffIds.push(response.data.id);
+      assert.equal(response.status, 400);
+    }
+    assert.equal((await call('/staff', ma, 'POST', { name: 'Manager fixture', email: 'manager@' + key + '.invalid', password, role: 'manager' })).status, 403);
+    assert.equal((await call('/technician-jobs/profiles', ma, 'POST', registrationInput)).status, 403, 'manager cannot register for another branch');
+    assert.equal((await call('/technician-jobs/profiles', mb, 'POST', { ...registrationInput, managerId: a.manager.id })).status, 403, 'manager cannot select another reporting manager');
+    assert.equal((await call('/technician-jobs/profiles', mb, 'POST', { ...registrationInput, assignedAreaIds: [a.area.id] })).status, 400, 'coverage must be within the branch');
+
+    const managed = await call('/technician-jobs/profiles', mb, 'POST', { ...registrationInput, email: 'manager-registered@' + key + '.invalid' });
+    if (managed.status === 201) { staffIds.push(managed.data.id); techIds.push(managed.data.technicianId); }
+    assert.equal(managed.status, 201, JSON.stringify(managed.data));
+    assert.equal(managed.data.welcomeEmail.status, 'not_configured');
+    assert.equal(managed.data.password, undefined);
+    const managerDirectory = await call('/staff', mb);
+    assert.equal(managerDirectory.status, 200);
+    assert.ok(managerDirectory.data.some((row) => row.id === managed.data.id && row.technician.id === managed.data.technicianId));
+    assert.ok(managerDirectory.data.every((row) => row.role === 'technician' && row.id !== t1.staffId));
+
+    const registration = await call('/technician-jobs/profiles', ad, 'POST', registrationInput);
     assert.equal(registration.status, 201, JSON.stringify(registration.data)); staffIds.push(registration.data.id);
     const registered = await prisma.technician.findUnique({ where: { staffId: registration.data.id }, include: { staff: true } }); techIds.push(registered.id);
     assert.equal(registration.data.technicianId, registered.id);
@@ -155,7 +181,8 @@ test('local workforce: auth, branch isolation, dispatch, leave, chat, status, an
     assert.match(registration.data.username, /^tech\./); assert.equal(registration.data.password, undefined); assert.equal(registration.data.passwordHash, undefined);
     assert.equal(registered.staff.mustChangePassword, true); assert.ok(registered.staff.temporaryPasswordExpiresAt > new Date()); assert.match(registered.staff.passwordHash, /^\$2/);
     assert.equal(registration.data.welcomeEmail.status, 'not_configured');
-    assert.equal((await call('/technician-jobs/profiles/' + registered.id + '/email-access', mb, 'POST', {})).status, 403);
+    assert.equal((await call('/technician-jobs/profiles/' + registered.id + '/email-access', ma, 'POST', {})).status, 404);
+    assert.equal((await call('/technician-jobs/profiles/' + managed.data.technicianId + '/email-access', mb, 'POST', {})).status, 200);
     const access = await call('/technician-jobs/profiles/' + registered.id + '/email-access', ad, 'POST', {});
     assert.equal(access.status, 200); assert.equal(access.data.kind, 'temporary_password'); assert.equal(access.data.password, undefined);
     await prisma.staffUser.update({ where: { id: registered.staffId }, data: { mustChangePassword: false } });

@@ -222,6 +222,7 @@
 }
 .workspace-shell .panel h2, .workspace-shell .metric strong { color: var(--ink); }
 .workspace-shell .metric strong { font-size: clamp(22px, 2.2vw, 30px); line-height: 1.1; overflow-wrap: anywhere; }
+.workspace-shell .billing-overview-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .workspace-shell .billing-overview-metrics .metric { flex-direction: column-reverse; gap: 12px; padding: 14px; }
 .workspace-shell .billing-overview-metrics .metric div { gap: 5px; }
 .workspace-shell .billing-overview-metrics .metric svg { width: 31px; height: 31px; padding: 6px; }

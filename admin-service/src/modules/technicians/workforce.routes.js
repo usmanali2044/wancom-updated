@@ -25,7 +25,7 @@ async function ownProfile(req, technicianId, db = prisma) {
 }
 async function validateCoverage(db, branchId, managerId, areas) {
   const branch = await db.branch.findFirst({ where: { id: branchId, isActive: true, dealerId: null } });
-  const manager = await db.staffUser.findFirst({ where: { id: managerId, role: 'manager', status: 'active' } });
+  const manager = await db.staffUser.findFirst({ where: { id: managerId, role: 'manager', status: 'active', dealerId: null } });
   if (!branch || !manager || !manager.allowedBranchIds?.includes(branchId)) throw Object.assign(new Error('Choose an active reporting manager from this branch'), { status: 400 });
   if (await db.area.count({ where: { id: { in: areas }, branchId, isActive: true } }) !== areas.length) throw Object.assign(new Error('All coverage areas must belong to the selected branch'), { status: 400 });
 }
@@ -38,7 +38,7 @@ workforceRouter.get('/profiles', manage, wrap(async (req, res) => {
       _count: { select: { jobs: { where: { status: { notIn: ['cancelled', 'queued'] }, OR: [{ scheduledAt: { gte: start, lt: end } }, { scheduledAt: { lt: start }, status: { in: activeJobStates } }] } } } } }, orderBy: { id: 'asc' } }),
     prisma.area.findMany({ where: { isActive: true, branch: { isActive: true, ...branchWhere } }, include: { branch: { select: { name: true } } } }),
     prisma.branch.findMany({ where: { isActive: true, dealerId: null, ...branchWhere }, select: { id: true, name: true, city: true, workingDays: true, holidays: true } }),
-    prisma.staffUser.findMany({ where: { role: 'manager', status: 'active' }, select: { id: true, name: true, allowedBranchIds: true } }),
+    prisma.staffUser.findMany({ where: { role: 'manager', status: 'active', dealerId: null }, select: { id: true, name: true, allowedBranchIds: true } }),
   ]);
   res.json({ people: people.map(({ cnic, address, emergencyContact, photo, terminationReason, leaves, ...p }) => ({ ...p, cnicMasked: cnic ? '*****-*******-' + cnic.slice(-1) : null, onLeave: leaves.length > 0 })), areas, branches,
     managers: managers.filter((m) => branches.some((b) => m.allowedBranchIds?.includes(b.id))) });
@@ -49,10 +49,14 @@ workforceRouter.get('/profiles/:id', manage, wrap(async (req, res) => {
   res.json(profile);
 }));
 const profileFields = z.object({ branchId: id, managerId: id, skills: z.array(z.enum(skillTypes)).min(1).max(2), assignedAreaIds: z.array(id).min(1).max(100).transform((xs) => [...new Set(xs)]), isAvailable: z.boolean().default(true) });
-workforceRouter.post('/profiles', admin, wrap(async (req, res) => {
+workforceRouter.post('/profiles', manage, wrap(async (req, res) => {
   const body = profileFields.extend({ name: z.string().trim().min(2).max(120), email: z.string().trim().email().max(160), phone: z.string().trim().regex(/^(?:\+92|0)3\d{9}$/),
     cnic: z.string().regex(/^\d{5}-\d{7}-\d$/), address: z.string().trim().min(8).max(1000), emergencyContact: z.string().trim().min(5).max(200), joinedAt: date,
     photo: z.string().max(500000).refine((s) => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s), 'Upload a JPG, PNG or WebP photo').optional() }).parse(req.body);
+  if (req.user.role === 'manager' && (req.user.dealerId || body.managerId !== req.user.id ||
+      !req.user.allowedBranchIds?.includes(body.branchId))) {
+    return res.status(403).json({ message: 'Managers can register technicians only for their own WANCOM branch' });
+  }
   const suffix = randomBytes(5).toString('hex');
   const username = 'tech.' + suffix;
   const password = 'Wc!' + randomBytes(15).toString('base64url');
@@ -98,8 +102,11 @@ workforceRouter.post('/profiles/:id/resend-access', admin, wrap(async (req, res)
   await audit(req, 'technician.access_email_retried', 'technician', person.id, result);
   res.json(result);
 }));
-workforceRouter.post('/profiles/:id/email-access', admin, wrap(async (req, res) => {
+workforceRouter.post('/profiles/:id/email-access', manage, wrap(async (req, res) => {
   const person = await ownProfile(req, id.parse(req.params.id));
+  if (req.user.role === 'manager' && (req.user.dealerId || person.managerId !== req.user.id)) {
+    return res.status(403).json({ message: 'Only the reporting manager can resend access for this technician' });
+  }
   const result = await emailTechnicianAccess(person, req.log);
   await audit(req, 'technician.access_email_sent', 'technician', person.id, result);
   res.json(result);

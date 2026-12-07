@@ -5,15 +5,20 @@ import { asyncHandler } from '../../lib/async-handler.js';
 import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { sendManagerWelcome } from '../../mail/manager-welcome.js';
+import { sendAdminWelcome, sendManagerWelcome } from '../../mail/manager-welcome.js';
 import { staffCreateSchema, staffUpdateSchema } from './staff.schema.js';
 
 export function createStaffRouter(database = prisma) {
   const recordAudit = (req, action, type, id, detail, db = database) => audit(req, action, type, id, detail, db);
   const staffRouter = Router();
-  staffRouter.use(requirePermission('staff', 'read'));
+  const requireStaffRead = requirePermission('staff', 'read');
+  staffRouter.use((req, res, next) => {
+    if (req.user.role !== 'manager') return requireStaffRead(req, res, next);
+    if (!req.user.dealerId && req.method === 'GET' && req.path === '/') return next();
+    return res.status(403).json({ message: 'Managers can only view their technician accounts in Staff users' });
+  });
   const dealerRoles = ['dealer_owner', 'dealer_admin', 'billing_staff', 'support_staff', 'field_agent'];
-  const staffSelect = { id: true, username: true, name: true, email: true, phone: true, employeeCode: true, role: true, status: true, dealerId: true, dealer: { select: { id: true, code: true, businessName: true } }, allowedDealerIds: true, allowedBranchIds: true, createdAt: true, locations: { include: { location: true } }, permissions: true };
+  const staffSelect = { id: true, username: true, name: true, email: true, phone: true, employeeCode: true, role: true, status: true, technician: { select: { id: true } }, dealerId: true, dealer: { select: { id: true, code: true, businessName: true } }, allowedDealerIds: true, allowedBranchIds: true, createdAt: true, locations: { include: { location: true } }, permissions: true };
 
   function assertCanManage(actor, targetRole) {
     if (dealerRoles.includes(targetRole)) throw Object.assign(new Error('Manage dealer access on the Dealers page'), { status: 403 });
@@ -37,14 +42,19 @@ export function createStaffRouter(database = prisma) {
   }
 
   staffRouter.get('/', asyncHandler(async (req, res) => {
-    const where = req.user.role === 'admin' ? { role: { in: ['manager', 'finance', 'noc', 'support', 'technician'] } }
-      : { role: { notIn: dealerRoles } };
+    let where = { role: { notIn: dealerRoles } };
+    if (req.user.role === 'admin') {
+      where = { role: { in: ['manager', 'finance', 'noc', 'support', 'technician'] } };
+    } else if (req.user.role === 'manager') {
+      where = { role: 'technician', technician: { managerId: req.user.id, branchId: { in: req.user.allowedBranchIds || [] } } };
+    }
     res.json(await database.staffUser.findMany({ where, select: staffSelect, orderBy: { createdAt: 'desc' } }));
   }));
 
   staffRouter.post('/', requirePermission('staff', 'manage'), asyncHandler(async (req, res) => {
     const body = staffCreateSchema.parse(req.body); assertCanManage(req.user, body.role);
-    if (body.role === 'technician') return res.status(400).json({ message: 'Register technicians in Technician operations to assign a branch, manager, skills and coverage' });
+    if (body.role === 'technician') return res.status(400).json({ message: 'In Staff users, choose Technician to enter their employment and coverage details' });
+    if (!['admin', 'manager'].includes(body.role)) return res.status(400).json({ message: 'Choose Admin or Manager to create a staff account' });
     if (body.role === 'manager' && body.dealerId) return res.status(400).json({ message: 'Assign new managers to a WANCOM location branch' });
     assertDealerAssignment(body.role, body.dealerId);
     await assertManagerScope(body.role, body.dealerId, body.allowedBranchIds, body.locationIds);
@@ -57,12 +67,12 @@ export function createStaffRouter(database = prisma) {
           dealerId: body.dealerId || null, allowedDealerIds: body.allowedDealerIds, allowedBranchIds: body.allowedBranchIds,
           status: body.status || 'active', createdBy: req.user.id,
           locations: { create: body.locationIds.map((locationId) => ({ locationId })) },
-          ...(body.role === 'technician' ? { technician: { create: {} } } : {}),
         }, select: staffSelect });
         await recordAudit(req, 'staff.created', 'staff', staff.id, { role: staff.role }, tx);
         return staff;
       });
-      const welcomeEmail = await sendManagerWelcome(created, body.password, req.log);
+      const sendWelcome = created.role === 'admin' ? sendAdminWelcome : sendManagerWelcome;
+      const welcomeEmail = await sendWelcome(created, body.password, req.log);
       res.status(201).json({ ...created, welcomeEmail });
     } catch (error) {
       if (error.code !== 'P2002') throw error;

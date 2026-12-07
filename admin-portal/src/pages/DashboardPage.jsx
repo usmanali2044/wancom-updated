@@ -10,9 +10,9 @@ import { canAccess, isDealerRole } from '../lib/access.js';
 import { ErrorState } from '../components/LoadingState.jsx';
 import { useAuthStore } from '../stores/authStore.js';
 import { CityMark } from '../components/CityMark.jsx';
-import { StrandChart, TrafficChart } from './OpsCharts.jsx';
+import { StrandChart } from './OpsCharts.jsx';
 import { OpsSheet } from './OpsSheet.jsx';
-import { addIsoDays, dayLabel, formatCount, formatGb, present, shareLabel } from './opsModel.js';
+import { addIsoDays, dayLabel, formatCount, present, shareLabel } from './opsModel.js';
 import './ops-dashboard.css';
 
 const cities = ['Karachi', 'Islamabad', 'Rawalpindi'];
@@ -77,13 +77,8 @@ export function DashboardPage() {
       { label: tile.label, value: formatCount(tile.value), hint: tile.hint },
       { label: 'Base', value: formatCount(view.total) },
       { label: 'Share', value: tile.baseline },
-      ...(tile.id === 'feedback' ? [
-        { label: 'In progress', value: formatCount(view.complaints.inProgress) },
-        { label: 'High priority', value: formatCount(view.highFeedback) },
-      ] : []),
     ],
-    params: customers && tile.id !== 'feedback' ? { ...(city ? { city } : {}), ...(tile.id === 'online' ? { online: '1' } : { status: tile.id === 'active' || tile.id === 'expired' || tile.id === 'suspended' ? tile.id : undefined }) } : null,
-    action: tile.id === 'feedback' && canAccess(staff.role, 'feedback') ? { href: '/feedback', label: 'Open feedback' } : null,
+    params: customers ? { ...(city ? { city } : {}), ...(tile.id === 'online' ? { online: '1' } : { status: tile.id === 'active' || tile.id === 'expired' || tile.id === 'suspended' ? tile.id : undefined }) } : null,
   });
   const openCity = (row) => setSheet({
     key: `city-${row.city}`,
@@ -168,28 +163,6 @@ export function DashboardPage() {
           <span><small>Finished avg</small><strong>{view.joins.days.length > 1 ? avg.format(view.joins.finishedAvg) : '—'}</strong></span>
           <span><small>Busiest</small><strong>{view.joins.busiest ? formatCount(view.joins.busiest.count) : '—'}</strong><em>{view.joins.busiest ? dayLabel(view.joins.busiest.date) : ''}</em></span>
           <span className="ops-legend"><i className="ops-swatch-line"/>New <i className="ops-swatch-prior"/>Prior <i className="ops-swatch-today"/>Today</span>
-        </div>
-      </section>
-      <section className="ops-panel">
-        <header>
-          <div>
-            <h2>Download</h2>
-            <p><strong>{formatGb(view.traffic.down)}</strong><small>Up {formatGb(view.traffic.up)}</small></p>
-          </div>
-          <button type="button" onClick={() => setSheet({
-            key: `traffic-${city}-${days}`,
-            title: 'Traffic',
-            spec: [
-              { label: 'Download', value: formatGb(view.traffic.down), hint: 'NAS output toward the subscriber' },
-              { label: 'Upload', value: formatGb(view.traffic.up), hint: 'NAS input from the subscriber' },
-              { label: 'Peak down', value: view.traffic.peak ? formatGb(view.traffic.peak.downloadGb) : '—' },
-              { label: 'Peak day', value: view.traffic.peak ? dayLabel(view.traffic.peak.date) : '—' },
-            ],
-          })}>See details</button>
-        </header>
-        <TrafficChart days={view.traffic.days}/>
-        <div className="ops-chips">
-          <span className="ops-legend"><i className="ops-swatch-line"/>Down <i className="ops-swatch-up"/>Up</span>
         </div>
       </section>
       <section className="ops-panel">

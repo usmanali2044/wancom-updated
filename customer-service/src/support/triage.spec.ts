@@ -12,7 +12,7 @@ test('billing cannot trigger dispatch even if the model requests it', () => {
 test('invalid output is rejected and offline intake is explicitly labelled', () => {
   expect(parseDecision('plain text')).toBeNull();
   expect(fallback([ask('Bhai net slow hai')])).toMatchObject({ category: 'network', source: 'notice', visit: false, assisted: false });
-  expect(fallback([ask('My internet fails')]).reply).toContain('temporarily unavailable');
+  expect(fallback([ask('My internet fails')]).reply).toContain('WANCOM internet connection or bill');
 });
 test.each(['Please send a technician', 'Technician bhej dein'])('explicit customer visit consent: %s', (text) => {
   expect(applyVisitPolicy({ category: 'network', visit: true, assisted: true, reply: 'A visit may be needed.' }, [ask(text)]).visit).toBe(true);

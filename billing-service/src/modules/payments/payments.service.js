@@ -65,12 +65,11 @@ export async function initiatePayment(input) {
         throw Object.assign(new Error('Invoice is not payable'), { status: 400 });
       }
       amount = amount == null ? money(invoice.balanceDue) : money(amount);
-      if (amount <= 0 || amount > money(invoice.balanceDue)) {
-        throw Object.assign(new Error('Invalid payment amount for invoice'), { status: 400 });
+      if (amount <= 0 || amount !== money(invoice.balanceDue)) {
+        throw Object.assign(new Error('The full outstanding invoice balance is required'), { status: 400 });
       }
       if (invoice.onboardingCustomerId) {
         if (!offline) throw Object.assign(new Error('Use hosted checkout or a verified staff collection for this invoice'), { status: 400 });
-        if (amount !== money(invoice.balanceDue)) throw Object.assign(new Error('The initial invoice must be paid in full'), { status: 400 });
         await registerInitialInvoice(data.customerId, invoice.id);
       }
     } else if (data.advance || amount) {

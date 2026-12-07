@@ -2,7 +2,7 @@ import { registerInitialInvoice } from '../../integrations/customer-service.clie
 import { prisma } from '../../db/prisma.js';
 import { writeAudit } from '../../lib/audit.js';
 import { addDays, currentBillingPeriod, periodForMonth, karachiParts } from '../../lib/dates.js';
-import { addMoney, asDecimalString, discountAmount, money, minMoney, subMoney } from '../../lib/money.js';
+import { addMoney, asDecimalString, discountAmount, money, subMoney } from '../../lib/money.js';
 import { notifyCustomer } from '../../integrations/notification.client.js';
 import { syncCustomerProfile, adjustCreditBalance } from '../billing-profiles/billing-profiles.service.js';
 import { queueServiceAction } from '../notifications/service-actions.service.js';
@@ -97,7 +97,7 @@ export function buildInvoiceDraft(snapshot, { chargeInstallation = false, period
 }
 
 export async function generateInvoiceForCustomer(customerId, options = {}) {
-  const { profile, snapshot } = await syncCustomerProfile(customerId);
+  const { snapshot } = await syncCustomerProfile(customerId);
   const onboarding = options.onboarding === true;
   if (onboarding) {
     const issued = await prisma.invoice.findUnique({ where: { onboardingCustomerId: Number(customerId) }, include: { items: true } });
@@ -141,22 +141,17 @@ export async function generateInvoiceForCustomer(customerId, options = {}) {
   let invoice;
   try {
     invoice = await prisma.$transaction(async (tx) => {
+      const total = draft.totalBeforeCredit;
       let creditApplied = 0;
-      let total = draft.totalBeforeCredit;
-      let balanceDue = total;
-      let status = balanceDue === 0 ? 'paid' : 'issued';
-      let paidAt = balanceDue === 0 ? new Date() : null;
-      let paidAmount = 0;
-
-      const availableCredit = onboarding ? 0 : money(profile.creditBalance);
-      if (availableCredit > 0 && balanceDue > 0) {
-        creditApplied = minMoney(availableCredit, balanceDue);
-        balanceDue = subMoney(balanceDue, creditApplied);
-        total = draft.totalBeforeCredit;
-        paidAmount = creditApplied;
-        status = balanceDue === 0 ? 'paid' : creditApplied > 0 ? 'partial' : 'issued';
-        paidAt = balanceDue === 0 ? new Date() : null;
+      if (!onboarding && total > 0) {
+        const [balance] = await tx.$queryRaw`SELECT credit_balance AS creditBalance
+          FROM billing_profiles WHERE customer_id = ${Number(customerId)} FOR UPDATE`;
+        if (money(balance?.creditBalance) >= total) creditApplied = total;
       }
+      const balanceDue = subMoney(total, creditApplied);
+      const status = balanceDue === 0 ? 'paid' : 'issued';
+      const paidAt = status === 'paid' ? new Date() : null;
+      const paidAmount = creditApplied;
 
       const invoiceNumber = await nextInvoiceNumber(tx);
       const created = await tx.invoice.create({
@@ -175,7 +170,7 @@ export async function generateInvoiceForCustomer(customerId, options = {}) {
           billingPeriodStart: draft.billingPeriodStart,
           billingPeriodEnd: draft.billingPeriodEnd,
           dueAt: onboarding ? addDays(new Date(), 7) : draft.dueAt,
-          graceDays: snapshot.billingGraceDays ?? 3,
+          graceDays: 0,
           subtotal: asDecimalString(draft.subtotal),
           discountTotal: asDecimalString(draft.discountTotal),
           installationTotal: asDecimalString(draft.installationTotal),
@@ -382,20 +377,21 @@ export async function allocatePaymentToInvoice(invoiceId, amount, tx = prisma) {
     throw Object.assign(new Error('Invoice cannot accept payment'), { status: 400 });
   }
 
-  const pay = minMoney(amount, invoice.balanceDue);
-  const paidAmount = addMoney(invoice.paidAmount, pay);
-  const balanceDue = subMoney(invoice.balanceDue, pay);
-  const status = balanceDue === 0 ? 'paid' : 'partial';
+  const balance = money(invoice.balanceDue);
+  if (balance <= 0 || money(amount) < balance) {
+    throw Object.assign(new Error('The full outstanding invoice balance is required'), { status: 400 });
+  }
+
   const updated = await tx.invoice.update({
     where: { id: invoice.id },
     data: {
-      paidAmount: asDecimalString(paidAmount),
-      balanceDue: asDecimalString(balanceDue),
-      status,
-      paidAt: status === 'paid' ? new Date() : invoice.paidAt,
+      paidAmount: asDecimalString(addMoney(invoice.paidAmount, balance)),
+      balanceDue: asDecimalString(0),
+      status: 'paid',
+      paidAt: new Date(),
     },
   });
-  return { invoice: updated, applied: pay, fullyPaid: status === 'paid' };
+  return { invoice: updated, applied: balance, fullyPaid: true };
 }
 
 export async function markOverdueInvoices() {

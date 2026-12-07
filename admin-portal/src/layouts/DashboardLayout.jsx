@@ -28,12 +28,12 @@ const staffNavigation = [
   ]],
   ['Network and support', [
     ['/ddos-detection', 'DDoS detection', 'audit', 'ddosDetection'],
-    ['/noc/olt-devices', 'OLT devices', 'olt', 'noc'],
+    ['http://localhost:13000/', 'OLT panel', 'olt', 'noc'],
     ['/feedback', 'Feedback', 'feedback', 'feedback'],
   ]],
   ['Administration', [
     ['/dealers', 'Dealers', 'dealers', 'dealers'],
-    ['/managers', 'Managers', 'managers', 'staff'],
+    ['/managers', 'Managers', 'managers', 'managers'],
     ['/staff', 'Staff users', 'staff', 'staff'],
     ['/technician-jobs', 'Technician jobs', 'technician', 'technicianJobs'],
     ['/locations', 'Locations', 'locations', 'locations'],
@@ -61,7 +61,7 @@ export function DashboardLayout() {
     .map(([name, links]) => [name, hasPerformanceDashboard && name === 'Subscribers'
       ? [['/dashboard', 'Dashboard', 'reports', 'companyDashboard'], ['/overview', 'Subscriber Analytics', 'overview', 'dashboard'], ...links.slice(1)]
       : links])
-    .map(([name, links]) => [name, links.filter(([, , , area]) => canAccess(staff?.role, area))])
+    .map(([name, links]) => [name, links.filter(([, , , area]) => canAccess(staff?.role, area) && !(area === 'staff' && staff?.role === 'manager' && staff.dealerId))])
     .filter(([, links]) => links.length);
   const activePage = groups.flatMap(([, links]) => links)
     .filter(([path]) => pathname === path || pathname.startsWith(`${path}/`))
@@ -114,7 +114,7 @@ export function DashboardLayout() {
                 <section key={group} aria-label={group}>
                   <p>{group}</p>
                   {links.map(([path, label, Icon]) => (
-                    <NavLink key={path} to={path} aria-label={label} end={path === '/billing' || path.endsWith('/dashboard')}
+                    <NavLink key={path} to={path} reloadDocument={path.startsWith('http://')} aria-label={label} end={path === '/billing' || path.endsWith('/dashboard')}
                       onClick={closeNavOnMobile}>
                       <span className="workspace-nav-icon" aria-hidden="true"><PortalIcon name={Icon} size={20}/></span>
                       <span>{label}</span>

@@ -51,8 +51,11 @@ function RegisteredDialog({ created, onClose, onViewRecord }) {
     <div className="field-actions"><button className="primary" type="button" autoFocus onClick={() => onViewRecord(created.technicianId)}>View record</button><button className="ghost" type="button" onClick={onClose}>Close</button></div>
   </section></div>;
 }
-export function RegisterTechnician({ branches, managers, areas, onSaved, onViewRecord }) {
-  const [form, setForm] = useState(emptyForm);
+export function RegisterTechnician({ branches, managers, areas, branchManager, onBusyChange, onSaved, onViewRecord }) {
+  const ownBranch = branchManager && branches.find((branch) => branchManager.allowedBranchIds?.includes(branch.id));
+  const initialForm = () => ({ ...emptyForm(), branchId: ownBranch?.id || '', managerId: ownBranch ? branchManager.id : '' });
+  const [form, setForm] = useState(initialForm);
+  const coverage = areas.filter((area) => area.branchId === Number(form.branchId));
   const [photo, setPhoto] = useState([]); const [photoBusy, setPhotoBusy] = useState(false); const [uploadKey, setUploadKey] = useState(0);
   const [created, setCreated] = useState(null); const [showSuccess, setShowSuccess] = useState(false);
   const submitting = useRef(false);
@@ -62,12 +65,26 @@ export function RegisterTechnician({ branches, managers, areas, onSaved, onViewR
   const viewRecord = (id) => { setShowSuccess(false); onViewRecord?.(id); };
   if (created) return <>
     <section className="panel field-profile"><CheckCircle2 size={32} className="technician-success-icon" aria-hidden="true"/><h2>Technician record saved</h2><p>{created.name} · {created.employeeCode} · @{created.username}</p><DeliveryNotice result={created}/>
-      <div className="field-actions"><button className="primary" type="button" onClick={() => viewRecord(created.technicianId)}>View record</button><button className="ghost" type="button" onClick={() => { setCreated(null); setForm(emptyForm()); setPhoto([]); setUploadKey((n) => n + 1); save.reset(); }}>Register another technician</button></div>
+      <div className="field-actions"><button className="primary" type="button" onClick={() => viewRecord(created.technicianId)}>View record</button><button className="ghost" type="button" onClick={() => { setCreated(null); setForm(initialForm()); setPhoto([]); setUploadKey((n) => n + 1); save.reset(); }}>Register another technician</button></div>
     </section>
     {showSuccess && <RegisteredDialog created={created} onClose={() => setShowSuccess(false)} onViewRecord={viewRecord}/>}
   </>;
-  return <form className="panel field-profile" onSubmit={async (e) => { e.preventDefault(); if (submitting.current || photoBusy) return; submitting.current = true; try { await save.mutateAsync(); } catch { /* Shown below. */ } finally { submitting.current = false; } }}>
-    <h2>Register a technician</h2><p className="muted">Save the technician’s employment record and email their generated username, temporary password and portal link.</p>
+  return <form className="field-profile" onSubmit={async (event) => {
+    event.preventDefault();
+    if (submitting.current || photoBusy) return;
+    submitting.current = true;
+    onBusyChange(true);
+    try {
+      await save.mutateAsync();
+    } catch {
+      // The mutation error is shown below the form.
+    } finally {
+      submitting.current = false;
+      onBusyChange(false);
+    }
+  }}>
+    <p className="muted">The technician’s generated username, temporary password and portal link will be emailed when their record is saved.</p>
+    {branchManager && !ownBranch && <p role="alert" className="form-error">Your account needs an active WANCOM branch before you can register a technician.</p>}
     <fieldset className="technician-registration-fields" disabled={save.isPending}>
       <div className="form-grid">
         <label>Full name<input required minLength={2} maxLength={120} value={form.name} onChange={(e) => change('name', e.target.value)}/></label>
@@ -77,15 +94,20 @@ export function RegisterTechnician({ branches, managers, areas, onSaved, onViewR
         <label>Home address<input required minLength={8} maxLength={1000} value={form.address} onChange={(e) => change('address', e.target.value)}/></label>
         <label>Emergency contact<input required minLength={5} maxLength={200} value={form.emergencyContact} onChange={(e) => change('emergencyContact', e.target.value)}/></label>
         <label>Joining date<input type="date" required value={form.joinedAt} onChange={(e) => change('joinedAt', e.target.value)}/></label>
+        {branchManager ? <>
+          <label>Branch<input readOnly value={ownBranch ? ownBranch.name + ' · ' + ownBranch.city : ''}/></label>
+          <label>Reporting manager<input readOnly value={branchManager.name}/></label>
+        </> : <>
         <label>Branch<select required value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value, managerId: '', assignedAreaIds: [] })}><option value="">Choose branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.city}</option>)}</select></label>
         <label>Reporting manager<select required value={form.managerId} onChange={(e) => change('managerId', e.target.value)}><option value="">Choose manager</option>{managers.filter((m) => m.allowedBranchIds?.includes(Number(form.branchId))).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        </>}
       </div>
       <fieldset><legend>Skills</legend><div className="field-checks">{['installation', 'repair'].map((s) => <label key={s}><input type="checkbox" checked={form.skills.includes(s)} onChange={(e) => change('skills', e.target.checked ? [...form.skills, s] : form.skills.filter((x) => x !== s))}/>{s === 'repair' ? 'Repair / maintenance' : 'Installation'}</label>)}</div></fieldset>
-      <fieldset><legend>Coverage sectors</legend><div className="field-checks">{areas.filter((a) => a.branchId === Number(form.branchId)).map((a) => <label key={a.id}><input type="checkbox" checked={form.assignedAreaIds.includes(a.id)} onChange={(e) => change('assignedAreaIds', e.target.checked ? [...form.assignedAreaIds, a.id] : form.assignedAreaIds.filter((x) => x !== a.id))}/>{a.name}</label>)}</div></fieldset>
+      <fieldset><legend>Coverage sectors</legend><div className="field-checks">{coverage.map((a) => <label key={a.id}><input type="checkbox" checked={form.assignedAreaIds.includes(a.id)} onChange={(e) => change('assignedAreaIds', e.target.checked ? [...form.assignedAreaIds, a.id] : form.assignedAreaIds.filter((x) => x !== a.id))}/>{a.name}</label>)}{!coverage.length && <p className="muted">{form.branchId ? 'No active coverage sectors in this branch.' : 'Select a branch to see coverage sectors.'}</p>}</div></fieldset>
       <ImageUpload key={uploadKey} onChange={setPhoto} onBusyChange={setPhotoBusy} label="Technician photo (JPG, PNG or WebP, up to 350KB)"/>
       {photo[0] && <div className="technician-photo-preview"><img className="field-photo" src={photo[0].url} alt="Selected technician photo"/><div><p role="status"><CheckCircle2 size={18} aria-hidden="true"/> Photo selected: {photo[0].name}</p><small className="muted">Ready to save with this technician’s record.</small><button className="ghost" type="button" onClick={() => { setPhoto([]); setUploadKey((n) => n + 1); }}>Remove photo</button></div></div>}
     </fieldset>
     {save.isError && <p className="form-error" role="alert">{failure(save.error)}</p>}
-    <button className="primary" type="submit" disabled={save.isPending || photoBusy || !form.skills.length || !form.assignedAreaIds.length}>{save.isPending ? 'Saving record and sending email…' : photoBusy ? 'Preparing photo…' : 'Register and email access'}</button>
+    <button className="primary" type="submit" disabled={save.isPending || photoBusy || !form.managerId || !form.skills.length || !form.assignedAreaIds.length}>{save.isPending ? 'Saving record and sending email…' : photoBusy ? 'Preparing photo…' : 'Register and email access'}</button>
   </form>;
 }

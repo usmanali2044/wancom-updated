@@ -19,15 +19,6 @@ export function formatCount(value) {
   return number.format(Number(value));
 }
 
-export function formatGb(value) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return '—';
-  if (amount === 0) return '0 GB';
-  if (amount < 0.1) return '<0.1 GB';
-  if (amount < 10) return `${amount.toFixed(1)} GB`;
-  return `${number.format(Math.round(amount))} GB`;
-}
-
 export function shareLabel(part, whole) {
   if (!whole) return '—';
   const pct = (Number(part) / Number(whole)) * 100;
@@ -141,7 +132,6 @@ export function present(payload = {}) {
     { id: 'active', label: 'Active', value: active, baseline: `${shareLabel(active, total)} of base`, problem: false, hint: 'Subscribers whose service is active' },
     { id: 'expired', label: 'Expired', value: expired, baseline: `${shareLabel(expired, total)} of base`, problem: total >= 20 && expired / total >= 0.08, hint: 'Flagged when expired subscribers reach 8% of the base, on a base of 20 or more' },
     { id: 'suspended', label: 'Suspended', value: suspended, baseline: `${shareLabel(suspended, total)} of base`, problem: total >= 20 && suspended / total >= 0.05, hint: 'Flagged when suspended subscribers reach 5% of the base, on a base of 20 or more' },
-    { id: 'feedback', label: 'Feedback', value: openComplaints, baseline: 'open', problem: openComplaints >= 10 || (active >= 20 && openComplaints / active >= 0.02), hint: 'Feedback that is not closed' },
   ];
   return {
     total, active, expired, suspended, online, openComplaints,

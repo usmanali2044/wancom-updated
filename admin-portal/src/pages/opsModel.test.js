@@ -43,7 +43,6 @@ test('known totals agree across tiles, chart and lists', () => {
   assert.equal(view.tiles.find((tile) => tile.id === 'expired').problem, true);
   assert.equal(view.tiles.find((tile) => tile.id === 'expired').baseline, '12% of base');
   assert.equal(view.tiles.find((tile) => tile.id === 'suspended').problem, true);
-  assert.equal(view.tiles.find((tile) => tile.id === 'feedback').problem, false);
   assert.equal(view.joins.total, 16);
   assert.equal(view.joins.days.reduce((sum, day) => sum + day.count, 0), view.joins.total);
   assert.equal(view.joins.days[1].count, 0);
@@ -72,4 +71,10 @@ test('a base under 20 does not shout, and tiny shares stay under 0.1%', () => {
   assert.equal(shareLabel(1, 10_000), '<0.1%');
   assert.deepEqual(niceTicks(0), [0]);
   assert.equal(niceTicks(17).at(-1) >= 17, true);
+});
+
+test('subscriber tiles exclude total feedback', () => {
+  const view = present({ total: 10, active: 10, openComplaints: 4, highFeedback: 2 });
+  assert.equal(view.tiles.some(({ id }) => id === 'feedback'), false);
+  assert.equal(view.highFeedback, 2);
 });

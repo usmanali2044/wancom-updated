@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
-import { serviceAccessDeadline } from './service-access';
 
 const bytesPerMiB = 1024 ** 2;
 const usernamePattern = /^[a-z0-9._+-]{1,80}$/i;
@@ -71,8 +70,7 @@ export class NetworkService {
         (customer.radiusProfile.mac && customer.radiusProfile.mac !== normalizeMac(body.mac)) ||
         !(await bcrypt.compare(password, customer.radiusProfile.passwordHash))) return { accepted: false };
 
-    const accessUntil = serviceAccessDeadline(customer.expiresAt, customer.billingGraceDays);
-    const seconds = Math.floor((accessUntil.getTime() - Date.now()) / 1000);
+    const seconds = Math.floor((customer.expiresAt.getTime() - Date.now()) / 1000);
     if (seconds <= 0) return { accepted: false };
     return {
       accepted: true,

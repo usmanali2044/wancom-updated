@@ -6,9 +6,7 @@ export type TabName = 'home' | 'speed' | 'addons' | 'complaints' | 'more';
 /** Overlay screens opened from Home / More (with Back) */
 export type ScreenName =
   | 'package'
-  | 'nas'
   | 'password'
-  | 'devices'
   | 'bill'
   | 'shift'
   | 'wifiRooms'

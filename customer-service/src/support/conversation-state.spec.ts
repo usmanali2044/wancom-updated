@@ -1,4 +1,4 @@
-import { networkState } from './conversation-state';
+import { confirmedFieldFault, deviceScopeAnswer, networkState } from './conversation-state';
 
 import { Turn } from './triage';
 const user = (content: string): Turn => ({ role: 'user', content });
@@ -49,5 +49,34 @@ describe('Changing symptoms and screenshot conversation regressions', () => {
       assistant('Turn the router off for 30 seconds, then turn it on.'),
       user('Still not working'),
     ]).restarted).toBe(true);
+  });
+});
+
+describe('WC-000030 and the automatic visit threshold', () => {
+  it.each([
+    ['Happening on all devices', 'multiple'],
+    ["It's happening on all devices", 'multiple'],
+    ['Yes happening only on once', 'single'],
+  ])('understands the device scope in %s', (text, expected) => {
+    expect(deviceScopeAnswer(text)).toBe(expected);
+  });
+
+  it.each([
+    ['All devices are down', 'I restarted the router and still have no internet', 'outage'],
+    ['Sab devices par net band hai', 'Router restart kar liya phir bhi nahi chal raha', 'outage'],
+    ['Only my phone fails', 'I restarted the router and still have no internet', undefined],
+    ['All devices are down', "I haven't restarted the router, still no internet", undefined],
+    ['All devices are down', 'Should I restart the router?', undefined],
+    ['My internet is down', 'Maybe my fibre cable is broken', undefined],
+    ['My internet is down', 'Meri fibre cable ki taar shayad kat gai hai', undefined],
+    ['My internet is down', 'Fibre ki taar kat gai hai', 'line'],
+    ['My internet is down', 'Fibre ki taar nahi kati', undefined],
+    ['My internet is down', 'The fibre cable was not cut', undefined],
+    ['Happening on all devices', 'The LOS light is still red', 'outage'],
+    ['Happening on all devices', 'The LOS light is red', undefined],
+    ['Only one website fails on all devices', 'I restarted my router and it is still not working', undefined],
+    ['Technician mat bhejna', 'Meri fiber cable toot gayi hai', undefined],
+  ])('uses reported evidence from %s / %s', (first, second, expected) => {
+    expect(confirmedFieldFault([user(first!), user(second!)])).toBe(expected);
   });
 });

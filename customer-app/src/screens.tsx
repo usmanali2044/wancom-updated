@@ -104,7 +104,6 @@ export function HomeScreen({ t }: { t: Theme }) {
           <Text style={[accountStyles.sectionTitle, { color: t.text }]}>{me?.package ? mbps(me.package.downloadKbps) : '—'}</Text>
           {me?.package ? <><Text style={{ color: t.muted }}>{me.package.name}</Text><PlanPrice t={t} plan={me.package} /></> : null}
           <View style={[accountStyles.stateGrid, { borderColor: t.border }]}>
-            <AccountState t={t} label="PPPoE session" value={me?.isOnline == null ? '—' : me.isOnline ? 'Online' : 'Offline'} tone={me?.isOnline ? t.accent : t.text} />
             <AccountState t={t} label="Subscription expiry" value={firstInvoice ? 'After activation' : formatDate(me?.expiresAt)} />
           </View>
           <Btn t={t} label="Manage plan" kind="ghost" onPress={() => go('package')} />
@@ -145,66 +144,14 @@ export function ActivityScreen({ t }: { t: Theme }) {
     queryKey: ['customer-history'],
     queryFn: async () => (await api.get('/api/customer/me/history')).data,
   });
-  const usage = useQuery({
-    queryKey: ['usage'],
-    queryFn: async () => (await api.get('/api/customer/me/usage')).data as {
-      id: number;
-      usageDate: string;
-      downloadMb: number;
-      uploadMb: number;
-      downloadGb: number;
-      uploadGb: number;
-    }[],
-  });
-  const rows = usage.data ?? [];
-  const recent = rows.slice(-7);
-  const maxDownload = Math.max(1, ...recent.map((row) => Number(row.downloadGb) || 0));
-  const totalDown = rows.reduce((sum, row) => sum + (Number(row.downloadGb) || 0), 0);
-  const totalUp = rows.reduce((sum, row) => sum + (Number(row.uploadGb) || 0), 0);
-  const weekday = new Intl.DateTimeFormat('en-PK', { weekday: 'short', timeZone: 'Asia/Karachi' });
+  const entries = (history.data ?? []).filter((item: { action: string }) =>
+    !/(?:^|[_ -])usage(?:$|[_ -])/i.test(item.action));
 
   return (
-    <Screen t={t} title="Internet usage" onBack={back}>
-      {usage.isPending ? <Card t={t}><Text style={{ color: t.muted }}>Loading usage…</Text></Card> : usage.isError && !rows.length ?
-        <Card t={t}>
-          <Text style={{ color: t.text }}>Usage is temporarily unavailable.</Text>
-          <Btn t={t} label="Retry usage" kind="ghost" onPress={() => { void usage.refetch(); }} />
-        </Card> : !rows.length ?
-        <Card t={t} tone="mint">
-          <Text accessibilityRole="header" style={[accountStyles.sectionTitle, { color: t.text }]}>No usage recorded yet</Text>
-          <Text style={{ color: t.muted, lineHeight: 21 }}>Daily usage appears after WANCOM records activity from your connection.</Text>
-        </Card> :
-        <>
-          <Card t={t} tone="mint">
-            <Text accessibilityRole="header" style={[accountStyles.sectionTitle, { color: t.text }]}>Usage overview</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
-              <AccountState t={t} label="Total download" value={totalDown.toFixed(1) + ' GB'} />
-              <AccountState t={t} label="Total upload" value={totalUp.toFixed(1) + ' GB'} />
-            </View>
-            <Text style={{ color: t.muted, fontWeight: '700', marginTop: 8 }}>Daily download (GB)</Text>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              {recent.map((row) => {
-                const value = Number(row.downloadGb) || 0;
-                const label = weekday.format(new Date(row.usageDate));
-                return <View key={row.id} accessible accessibilityLabel={formatDate(row.usageDate) + ', ' + value + ' gigabytes'}
-                  style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 6 }}>
-                  <View style={{ height: 92, width: '100%', alignItems: 'center', justifyContent: 'flex-end', borderBottomWidth: 1, borderBottomColor: t.border }}>
-                    <View style={{ height: 92 * value / maxDownload, width: '62%', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: t.teal }}/>
-                  </View>
-                  <Text style={{ color: t.muted, fontSize: 11 }}>{label}</Text>
-                </View>;
-              })}
-            </View>
-          </Card>
-          <Card t={t}>
-            <Text accessibilityRole="header" style={[accountStyles.sectionTitle, { color: t.text }]}>Daily usage</Text>
-            {[...rows].reverse().map((row) => <BillLine key={row.id} t={t} label={formatDate(row.usageDate)}
-              value={Number(row.downloadGb).toFixed(2) + ' GB down · ' + Number(row.uploadGb).toFixed(2) + ' GB up'} />)}
-          </Card>
-        </>}
+    <Screen t={t} title="Activity" onBack={back}>
       <Card t={t}>
         <Text accessibilityRole="header" style={[accountStyles.sectionTitle, { color: t.text }]}>Account history</Text>
-        {(history.data ?? []).map((item: any) => <View key={item.id}
+        {entries.map((item: any) => <View key={item.id}
           style={{ borderTopWidth: 1, borderColor: t.border, paddingTop: 10, gap: 4 }}>
           <Text style={{ color: t.text, fontWeight: '800', textTransform: 'capitalize' }}>{String(item.action).replaceAll('_', ' ')}</Text>
           <Text style={{ color: t.muted }}>{new Date(item.createdAt).toLocaleString()}</Text>
@@ -213,7 +160,7 @@ export function ActivityScreen({ t }: { t: Theme }) {
         </View>)}
         {history.isPending ? <Text style={{ color: t.muted }}>Loading account history…</Text> :
           history.isError ? <Btn t={t} label="Retry account history" kind="ghost" onPress={() => { void history.refetch(); }} /> :
-          !history.data?.length ? <Text style={{ color: t.muted }}>No account history yet.</Text> : null}
+          !entries.length ? <Text style={{ color: t.muted }}>No account history yet.</Text> : null}
       </Card>
     </Screen>
   );
@@ -223,11 +170,9 @@ export function MoreScreen({ t }: { t: Theme }) {
   const go = useUi((s) => s.go);
   const toggle = useUi((s) => s.toggleTheme);
   const dark = useUi((s) => s.dark);
-  const items: { key: 'activity' | 'nas' | 'devices' | 'password' | 'bill' | 'profile'; title: string; sub: string }[] = [
-    { key: 'activity', title: 'Activity', sub: 'Usage chart & history' },
+  const items: { key: 'activity' | 'password' | 'bill' | 'profile'; title: string; sub: string }[] = [
+    { key: 'activity', title: 'Activity', sub: 'Account history' },
     { key: 'bill', title: 'Pay Bill', sub: 'Balance & payments' },
-    { key: 'nas', title: 'NAS / Session', sub: 'Your live connection' },
-    { key: 'devices', title: 'ONU / Device', sub: 'Fiber ONU details' },
     { key: 'password', title: 'Password', sub: 'Change login password' },
     { key: 'profile', title: 'My Profile', sub: 'CNIC, address, phone' },
   ];
@@ -547,24 +492,6 @@ export function SpeedScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
   );
 }
 
-export function NasScreen({ t }: { t: Theme }) {
-  const back = useUi((s) => s.back);
-  const q = useQuery({ queryKey: ['session'], queryFn: async () => (await api.get('/api/customer/me/session')).data });
-  const s = q.data;
-  return (
-    <Screen t={t} title="NAS / Session" onBack={back}>
-      <Card t={t}>
-        <Text style={{ color: s?.isOnline ? t.ok : t.warning, fontWeight: '900' }}>{s?.isOnline ? 'ONLINE' : 'OFFLINE'}</Text>
-        <Text style={{ color: t.text }}>User: {s?.username ?? '-'}</Text>
-        <Text style={{ color: t.text }}>Framed IP: {s?.framedIp ?? '-'}</Text>
-        <Text style={{ color: t.text }}>NAS IP: {s?.nasIp ?? '-'}</Text>
-        <Text style={{ color: t.muted }}>This is your live internet session on the WANCOM network.</Text>
-        <Btn t={t} label="Refresh" kind="ghost" onPress={() => q.refetch()} />
-      </Card>
-    </Screen>
-  );
-}
-
 export function PasswordScreen({ t }: { t: Theme }) {
   const back = useUi((s) => s.back);
   const [currentPassword, setC] = useState('');
@@ -596,6 +523,7 @@ const FEEDBACK_TYPES = [
 ] as const;
 
 export function FeedbackScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
+  const showTechnicianFeedback = Platform.OS !== 'android';
   const back = useUi((s) => s.back);
   const qc = useQueryClient();
   const { data: me } = useMe();
@@ -623,7 +551,7 @@ export function FeedbackScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
     <Screen t={t} title="Feedback" onBack={asTab ? undefined : back} form>
       <Card t={t}>
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '900' }}>What would you like to review?</Text>
-        {FEEDBACK_TYPES.map((item) => {
+        {FEEDBACK_TYPES.filter((item) => showTechnicianFeedback || item.key !== 'technician').map((item) => {
           const selected = feedbackType === item.key;
           return <Pressable key={item.key} onPress={() => { setFeedbackType(item.key); setServiceCode(''); }} style={{ borderWidth: 1, borderColor: selected ? t.teal : t.border, backgroundColor: selected ? `${t.teal}18` : t.bg, padding: 13, borderRadius: 14, marginTop: 9 }}>
             <Text style={{ color: t.text, fontWeight: '800' }}>{item.label}</Text>
@@ -635,31 +563,15 @@ export function FeedbackScreen({ t, asTab }: { t: Theme; asTab?: boolean }) {
           {activeServices.length ? activeServices.map((item: any) => <Pressable key={item.addonCode} onPress={() => setServiceCode(item.addonCode)} style={{ borderWidth: 1, borderColor: serviceCode === item.addonCode ? t.teal : t.border, padding: 12, borderRadius: 12, marginTop: 8 }}><Text style={{ color: t.text, fontWeight: '700' }}>{item.addonType?.name || item.addonCode}</Text></Pressable>) : <Text style={{ color: t.muted, marginTop: 8 }}>You do not have an active add-on yet.</Text>}
         </View> : null}
         {feedbackType === 'package' ? <Text style={{ color: t.muted, marginTop: 10 }}>Current package: <Text style={{ color: t.text, fontWeight: '800' }}>{me?.package?.name || 'Not assigned'}</Text></Text> : null}
-        {feedbackType === 'technician' ? <Text style={{ color: t.muted, marginTop: 10 }}>Technician selection will be added when technician records are available.</Text> : null}
+        {showTechnicianFeedback && feedbackType === 'technician' ? <Text style={{ color: t.muted, marginTop: 10 }}>Technician selection will be added when technician records are available.</Text> : null}
         <Field t={t} value={body} onChange={setB} placeholder="Write your feedback" multiline />
         <Btn t={t} label="Send feedback" loading={mut.isPending} onPress={submit} />
       </Card>
-      {(list.data ?? []).map((c: any) => (
+      {(list.data ?? []).filter((item: any) => showTechnicianFeedback || item.feedbackType !== 'technician').map((c: any) => (
         <Card t={t} key={c.id}>
           <Text style={{ color: t.text, fontWeight: '800', textTransform: 'capitalize' }}>{c.feedbackType || 'Overall'} Feedback{c.feedbackReferenceName ? ` · ${c.feedbackReferenceName}` : ''}</Text>
           <Text style={{ color: t.muted, marginTop: 4 }}>{c.body}</Text>
           <Text style={{ color: t.muted, marginTop: 6 }}>{new Date(c.createdAt).toLocaleDateString()}</Text>
-        </Card>
-      ))}
-    </Screen>
-  );
-}
-
-export function DevicesScreen({ t }: { t: Theme }) {
-  const back = useUi((s) => s.back);
-  const q = useQuery({ queryKey: ['devices'], queryFn: async () => (await api.get('/api/customer/me/devices')).data });
-  return (
-    <Screen t={t} title="ONU / Device" onBack={back}>
-      {(q.data ?? []).map((d: any) => (
-        <Card t={t} key={d.id}>
-          <Text style={{ color: t.text, fontWeight: '800' }}>{d.model}</Text>
-          <Text style={{ color: t.text }}>Serial {d.serial}</Text>
-          <Text style={{ color: t.accent }}>{d.status}</Text>
         </Card>
       ))}
     </Screen>
@@ -755,10 +667,6 @@ export function BillScreen({ t }: { t: Theme }) {
     queryFn: async () => (await api.get('/api/customer/me/payments', { params: { page: paymentPage } })).data,
     refetchInterval: () => Date.now() < billingRefreshUntil ? 2000 : false,
   });
-  const credit = useQuery({
-    queryKey: ['credit'],
-    queryFn: async () => (await api.get('/api/customer/me/credit')).data,
-  });
   const verification = useQuery({
     queryKey: ['checkout-invoice', invoiceId],
     queryFn: async () => {
@@ -827,17 +735,6 @@ export function BillScreen({ t }: { t: Theme }) {
             : <Text style={{ color: t.muted, marginTop: 10 }}>Loading payment options…</Text>}
         </> : hasConfirmedBill && payable === 0 ? <Text style={{ color: t.muted }}>No open balance.</Text> : null}
       </Card>
-
-      {b || credit.data ? <Card t={t}>
-        <Text style={[accountStyles.sectionTitle, { color: t.text }]}>{b?.estimate ? 'Estimated charges' : openInvoice ? 'Invoice breakdown' : 'Charges and credit'}</Text>
-        {b && (openInvoice || b.estimate) ? <>
-          <BillLine t={t} label="Package charge" value={formatPkr(b.monthlyPkr)} />
-          {b.discount ? <BillLine t={t} label={b.discount.name} value={`− ${formatPkr(b.discount.amountPkr)}`} /> : null}
-          {(b.addOns ?? []).map((addon: any) => <BillLine key={addon.code} t={t} label={addon.name} value={formatPkr(addon.monthlyPkr)} />)}
-          <BillLine t={t} label="Installation" value={formatPkr(b.installationFeePkr ?? openInvoice?.installationTotal ?? 0)} />
-        </> : null}
-        {credit.data || hasConfirmedBill ? <BillLine t={t} label="Available credit" value={formatPkr(credit.data?.creditBalance ?? b.creditBalance)} /> : null}
-      </Card> : null}
 
       <Card t={t}>
         <Text style={[accountStyles.sectionTitle, { color: t.text }]}>Invoice history</Text>

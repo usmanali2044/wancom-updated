@@ -14,7 +14,8 @@ export const roleAccess = {
   // Full dealers directory is ISP staff only. Dealer accounts use myDealer.
   dealers: ['super_admin', 'admin', 'finance'],
   myDealer: ['dealer_owner', 'dealer_admin'],
-  staff: ['super_admin', 'admin'],
+  staff: ['super_admin', 'admin', 'manager'],
+  managers: ['super_admin', 'admin'],
   locations: ['super_admin', 'admin'],
   audit: ['super_admin', 'admin'],
   ddosDetection: ['super_admin', 'admin'],

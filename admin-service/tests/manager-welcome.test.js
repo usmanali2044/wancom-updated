@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { managerWelcomeEmail } from '../src/mail/manager-welcome-template.js';
-import { createManagerWelcomeSender } from '../src/mail/manager-welcome.js';
+import { createAdminWelcomeSender, createDealerWelcomeSender, createManagerWelcomeSender } from '../src/mail/manager-welcome.js';
 
 const config = { MAIL_HOST: 'mail.privateemail.com', MAIL_PORT: 465, MAIL_USER: 'support@example.test', MAIL_PASS: 'smtp-test-secret', MAIL_FROM: 'WANCOM Support <support@example.test>', STAFF_PORTAL_URL: 'https://portal.example.test' };
 const staff = { id: 42, name: 'Branch Manager', username: 'branch.manager', email: 'manager@example.test', role: 'manager', status: 'active', locations: [{ location: { name: 'F-6', city: 'Islamabad' } }] };
@@ -58,4 +58,40 @@ test('SMTP failures return a delivery failure without throwing after account cre
   assert.ok(!JSON.stringify(logs).includes('Private SMTP response'));
   const rejected = createManagerWelcomeSender({ config, transportFactory: () => ({ sendMail: async () => ({ accepted: [], rejected: [staff.email] }) }) });
   assert.deepEqual(await rejected(staff, 'sample'), { status: 'failed' });
+});
+
+test('dealer owners receive their exact login credentials and the Dealer Portal link', async () => {
+  const owner = { role: 'dealer_owner', status: 'active', name: 'Sample Owner', username: 'sample.dealer',
+    email: 'dealer@example.test', businessName: 'Sample & Company' };
+  let mail;
+  const send = createDealerWelcomeSender({ config, transportFactory: () => ({
+    sendMail: async (message) => { mail = message; return { accepted: [owner.email] }; },
+  }) });
+  const password = 'Dealer<&Test123';
+  assert.deepEqual(await send(owner, password), { status: 'sent' });
+  assert.equal(mail.to, owner.email);
+  assert.match(mail.subject, /dealer portal access/i);
+  assert.ok(mail.text.includes('Username: sample.dealer'));
+  assert.ok(mail.text.includes('Password: ' + password));
+  assert.ok(mail.text.includes('https://portal.example.test/dealer/login'));
+  assert.ok(mail.html.includes('Sample &amp; Company'));
+  assert.ok(mail.html.includes('Dealer&lt;&amp;Test123'));
+  assert.deepEqual(await send(staff, password), { status: 'not_applicable' });
+});
+
+test('admins receive their exact credentials and the staff portal sign-in link', async () => {
+  const admin = { id: 43, role: 'admin', status: 'active', name: 'Sample Admin', username: 'sample.admin', email: 'admin@example.test' };
+  let mail;
+  const send = createAdminWelcomeSender({ config, transportFactory: () => ({
+    sendMail: async (message) => { mail = message; return { accepted: [admin.email] }; },
+  }) });
+  const password = 'Admin<&Test123';
+  assert.deepEqual(await send(admin, password), { status: 'sent' });
+  assert.equal(mail.to, admin.email);
+  assert.match(mail.subject, /admin portal access/i);
+  assert.ok(mail.text.includes('Username: sample.admin'));
+  assert.ok(mail.text.includes('Password: ' + password));
+  assert.ok(mail.text.includes('https://portal.example.test/login'));
+  assert.ok(!mail.text.includes('Assigned location'));
+  assert.deepEqual(await send({ ...admin, status: 'disabled' }, password), { status: 'not_applicable' });
 });

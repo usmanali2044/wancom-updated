@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { api } from './lib/api';
@@ -74,6 +75,7 @@ export function SupportScreen({ t }: { t: Theme }) {
   const pendingKey = useRef<{ text: string; key: string } | null>(null);
   const detail = typeof selection === 'number';
   const tickets = useQuery({ queryKey: ['support-tickets'], queryFn: async () => (await api.get<Ticket[]>(endpoint)).data, enabled: selection === null });
+  const activeTicket = tickets.data?.find((item) => item.state !== 'resolved');
   const ticket = useQuery({
     queryKey: ['support-ticket', selection], enabled: detail, refetchInterval: detail ? 8000 : false,
     queryFn: async () => (await api.get<Ticket>(endpoint + '/' + selection)).data,
@@ -81,6 +83,7 @@ export function SupportScreen({ t }: { t: Theme }) {
   const request = useMutation({
     mutationFn: async ({ suffix, data }: { suffix: string; data: object }) =>
       (await api.post<Ticket>(endpoint + suffix, data)).data,
+    onError: () => { void client.invalidateQueries({ queryKey: ['support-tickets'] }); },
     onSuccess: (changed) => {
       client.setQueryData(['support-ticket', changed.id], changed);
       void client.invalidateQueries({ queryKey: ['support-tickets'] });
@@ -90,6 +93,9 @@ export function SupportScreen({ t }: { t: Theme }) {
       pendingKey.current = null;
     },
   });
+  const errorData = isAxiosError<{ message?: string; activeTicketId?: number }>(request.error) ? request.error.response?.data : undefined;
+  const blockedTicketId = typeof errorData?.activeTicketId === 'number' ? errorData.activeTicketId : undefined;
+  const requestError = typeof errorData?.message === 'string' ? errorData.message : 'Could not update the ticket. Please try again.';
   function open(value: number | 'new' | null) {
     setText('');
     setRating(undefined);
@@ -110,7 +116,10 @@ export function SupportScreen({ t }: { t: Theme }) {
       <View style={styles.intro}><BrandMark size={38}/><Text style={{ color: t.accent, fontSize: 12, fontWeight: '900' }}>WANCOM SUPPORT</Text></View>
       <Text accessibilityRole="header" style={[styles.hero, { color: t.text }]}>How can we help?</Text>
       <Text style={{ color: t.muted, lineHeight: 21 }}>Describe the issue in English or Roman Urdu. You can follow the ticket here and request a visit for network issues.</Text>
-      <Btn t={t} label="Start support chat" onPress={() => open('new')}/>
+      {activeTicket ? <>
+        <Text style={{ color: t.muted }}>Resolve {activeTicket.number} before starting another ticket.</Text>
+        <Btn t={t} label="Continue open ticket" onPress={() => open(activeTicket.id)}/>
+      </> : tickets.isSuccess ? <Btn t={t} label="Start support chat" onPress={() => open('new')}/> : null}
     </Card>
     <Text accessibilityRole="header" style={[styles.heading, { color: t.text, marginBottom: 10 }]}>Your tickets</Text>
     {tickets.isPending ? <Text style={{ color: t.muted }}>Loading tickets…</Text> : tickets.isError ?
@@ -125,13 +134,13 @@ export function SupportScreen({ t }: { t: Theme }) {
   </Screen>;
 
   const row = ticket.data;
-  const editable = !detail || Boolean(row && row.state !== 'resolved');
+  const assigned = !!row && ['scheduled', 'in_progress', 'blocked', 'awaiting_approval'].includes(row.state);
+  const editable = !assigned && (!detail || Boolean(row && row.state !== 'resolved'));
   return <Screen t={t} title={row?.number || 'Support chat'} form onBack={() => open(null)}>
     {detail && ticket.isPending ? <Text style={{ color: t.muted }}>Opening ticket…</Text> : null}
     {detail && ticket.isError && !row ? <Btn t={t} kind="ghost" label="Retry ticket" onPress={() => { void ticket.refetch(); }}/> : null}
     {row ? <Card t={t} tone="mint">
       <View style={styles.row}><Text style={[styles.heading, { color: t.text }]}>{categories[row.category]}</Text><TicketState t={t} ticket={row}/></View>
-      {['unavailable', 'unverified'].includes(row.aiStatus || '') && <Text accessibilityLiveRegion="polite" style={{ color: t.warning }}>{row.aiStatus === 'unverified' ? 'AI response could not be verified. Your message is saved for staff review; you can request a network visit if needed.' : 'AI assistant temporarily unavailable. Your ticket is saved; you can leave a message for staff or request a network visit.'}</Text>}
       {row.jobNumber ? <Text style={{ color: t.muted }}>Visit reference {row.jobNumber}</Text> : null}
       {row.state === 'awaiting_assignment' && !row.fieldUnavailable ? <Text style={{ color: t.muted }}>Your visit request is saved. Assignment status will update here.</Text> : null}
       {row.queueReason && <Text style={{ color: t.muted }}>{row.queueReason}</Text>}
@@ -139,7 +148,7 @@ export function SupportScreen({ t }: { t: Theme }) {
       {row.rating ? <Text style={{ color: t.muted }}>Support rating {row.rating}/5</Text> : null}
     </Card> : !detail ? <Card t={t} tone="mint">
       <Text style={[styles.heading, { color: t.text }]}>Tell us what’s happening</Text>
-      <Text style={{ color: t.muted }}>Your message starts a ticket. Please leave out passwords and identity numbers.</Text>
+      <Text style={{ color: t.muted }}>Ask about WANCOM internet or billing. Leave out passwords and identity numbers.</Text>
     </Card> : null}
     {row?.messages?.map((message, index) => <View key={index}>
       <View style={[styles.bubble, { alignSelf: message.role === 'user' ? 'flex-end' : 'flex-start', backgroundColor: message.role === 'user' ? t.soft : t.card, borderColor: t.border }]}>
@@ -149,15 +158,18 @@ export function SupportScreen({ t }: { t: Theme }) {
       {message.billingAction === 'pay_bill' && <Btn t={t} label="Pay Bill" onPress={() => go('bill')}/>}
       {message.invoice && <InvoiceBreakdown t={t} invoice={message.invoice} openBilling={() => go('bill')}/>}
     </View>)}
-    {request.isError ? <Text accessibilityLiveRegion="polite" style={{ color: t.danger, marginBottom: 10 }}>Could not update the ticket. Please try again.</Text> : null}
-    {editable && !closing ? <Card t={t}>
+    {request.isError && <>
+      <Text accessibilityLiveRegion="polite" style={{ color: t.danger, marginBottom: 10 }}>{requestError}</Text>
+      {blockedTicketId && <Btn t={t} kind="ghost" label="Continue open ticket" onPress={() => open(blockedTicketId)}/>}
+    </>}
+    {editable && !closing && (detail || !blockedTicketId) ? <Card t={t}>
       <Field t={t} value={text} onChange={setText} placeholder="Your message" multiline maxLength={1500}/>
       <Btn t={t} label={detail ? 'Send message' : 'Send and create ticket'} disabled={!text.trim()} loading={request.isPending} onPress={send}/>
     </Card> : null}
     {!row?.paymentRequired && (row?.category === 'network' || row?.category === 'general' && ['unavailable', 'unverified'].includes(row.aiStatus || '')) && ['open', 'awaiting_assignment', 'queued'].includes(row.state) && !closing && !row.fieldUnavailable ?
       <Btn t={t} kind="ghost" label={row.state === 'open' ? 'Request a network visit' : 'Check technician availability'} disabled={request.isPending}
         onPress={() => request.mutate({ suffix: '/' + row.id + '/visit', data: { networkIssue: true } })}/> : null}
-    {row?.category === 'network' && ['completed', 'resolved'].includes(row.state) && <Card t={t}><Text style={{ color: t.text, fontWeight: '800' }}>Still having the same issue?</Text><Field t={t} value={text} onChange={setText} placeholder="Describe what is still wrong" multiline maxLength={1500}/><Btn t={t} label="Report issue still unresolved" kind="ghost" disabled={request.isPending || text.trim().length < 5} onPress={() => request.mutate({ suffix: '/' + row.id + '/reopen', data: { reason: text.trim() } })}/></Card>}
+    {row?.category === 'network' && row.state === 'completed' && <Card t={t}><Text style={{ color: t.text, fontWeight: '800' }}>Still having the same issue?</Text><Field t={t} value={text} onChange={setText} placeholder="Describe what is still wrong" multiline maxLength={1500}/><Btn t={t} label="Report issue still unresolved" kind="ghost" disabled={request.isPending || text.trim().length < 5} onPress={() => request.mutate({ suffix: '/' + row.id + '/reopen', data: { reason: text.trim() } })}/></Card>}
     {row && ['open', 'completed'].includes(row.state) ? <View style={{ marginTop: 9 }}>
       {closing ? <Card t={t}>
         <Text style={[styles.heading, { color: t.text }]}>How was the support?</Text>

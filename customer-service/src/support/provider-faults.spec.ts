@@ -19,7 +19,8 @@ describe('Inference faults, context limits and redaction', () => {
     global.fetch = jest.fn().mockRejectedValue(error);
     const d = await triage([{ role: 'user', content: 'Internet is down' }]);
     expect(d).toMatchObject({ source: 'notice', assisted: false, visit: false });
-    expect(d.reply).toContain('temporarily unavailable');
+    expect(d.reason).toBe('guided_provider_fallback');
+    expect(d.reply).toMatch(/all devices, or only one/i);
   });
   it('rejects unsafe endpoint schemes before any outbound request', async () => {
     process.env.TRIAGE_ENDPOINT_URL = 'file:///private/test'; global.fetch = jest.fn();

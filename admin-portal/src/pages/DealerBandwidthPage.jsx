@@ -132,7 +132,7 @@ export function DealerBandwidthPage({ dealerId: staffDealerId } = {}) {
   const query = useQuery({ queryKey: key, queryFn: async ({ signal }) => (await api.get(path, { signal })).data, refetchInterval: 10_000 });
   const [mbps, setMbps] = useState('');
   const [note, setNote] = useState('');
-  const [payment, setPayment] = useState({ billId: '', amount: '', paymentMethod: 'bank_transfer', transactionRef: '' });
+  const [payment, setPayment] = useState({ billId: '', paymentMethod: 'bank_transfer', transactionRef: '' });
   const receiptInput = useRef(null);
   const [receipt, setReceipt] = useState(null);
   const [receiptError, setReceiptError] = useState('');
@@ -144,7 +144,7 @@ export function DealerBandwidthPage({ dealerId: staffDealerId } = {}) {
     onSuccess: (_result, { type }) => {
       if (type === 'request') { setMbps(''); setNote(''); }
       if (type === 'payment') {
-        setPayment({ billId: '', amount: '', paymentMethod: 'bank_transfer', transactionRef: '' });
+        setPayment({ billId: '', paymentMethod: 'bank_transfer', transactionRef: '' });
         setReceipt(null);
         setReceiptError('');
         if (receiptInput.current) receiptInput.current.value = '';
@@ -237,12 +237,12 @@ export function DealerBandwidthPage({ dealerId: staffDealerId } = {}) {
 
       {canSubmit && openBills.length > 0 && <form className="form-grid" onSubmit={(event) => {
         event.preventDefault();
-        if (!receiptError) send('post', `${path}/payments`, { ...payment, billId: Number(payment.billId), amount: Number(payment.amount) }, 'payment', receipt);
+        if (paymentBill && !receiptError) send('post', `${path}/payments`, { ...payment, billId: Number(payment.billId), amount: due(paymentBill) }, 'payment', receipt);
       }}>
-        <label>Bill<select required value={payment.billId} onChange={(e) => setPayment({ ...payment, billId: e.target.value, amount: '' })}>
+        <label>Bill<select required value={payment.billId} onChange={(e) => setPayment({ ...payment, billId: e.target.value })}>
           <option value="">Select an unpaid bill</option>{openBills.map((bill) => <option key={bill.id} value={bill.id}>{bill.month} · {pkr.format(due(bill))} due</option>)}
         </select></label>
-        <label>Amount (PKR)<input required type="number" min="0.01" max={paymentBill ? due(paymentBill) : undefined} step="0.01" value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })}/></label>
+        <label>Full amount due<input readOnly value={paymentBill ? pkr.format(due(paymentBill)) : ''}/></label>
         <label>Method<select value={payment.paymentMethod} onChange={(e) => setPayment({ ...payment, paymentMethod: e.target.value })}><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></label>
         <label>Receipt / transaction reference number<input required maxLength={200} value={payment.transactionRef} onChange={(e) => setPayment({ ...payment, transactionRef: e.target.value })}/></label>
         <label>Receipt image (optional)<input ref={receiptInput} type="file" accept={receiptTypes.join(',')} aria-describedby="dealer-receipt-help"
@@ -255,7 +255,7 @@ export function DealerBandwidthPage({ dealerId: staffDealerId } = {}) {
           <small id="dealer-receipt-help">JPG, PNG or WebP, up to 3 MB.</small>
         </label>
         {receiptError && <p role="alert" className="form-error">{receiptError}</p>}
-        <button className="primary" disabled={action.isPending || Boolean(receiptError)}>Submit payment for verification</button>
+        <button className="primary" disabled={action.isPending || !paymentBill || Boolean(receiptError)}>Submit payment for verification</button>
       </form>}
     </section>
 

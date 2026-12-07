@@ -11,11 +11,11 @@ branchBillingRouter.use(allowRoles('super_admin', 'admin', 'manager'));
 
 const selection = z.object({
   branchId: z.coerce.number().int().positive().max(2147483647).optional(),
-  kind: z.enum(['expiring', 'grace', 'suspended', 'overdue']).optional(),
+  kind: z.enum(['expiring', 'suspended', 'overdue']).optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
 }).strict();
 
-const emptyTotals = { subscribers: 0, expiring: 0, grace: 0, suspended: 0, overdue: 0, overduePaisa: 0 };
+const emptyTotals = { subscribers: 0, expiring: 0, suspended: 0, overdue: 0, overduePaisa: 0 };
 const dayMs = 86_400_000;
 
 function reportDates() {
@@ -80,7 +80,6 @@ branchBillingRouter.get('/', asyncHandler(async (req, res) => {
     const metrics = {
       subscribers: customer?.subscribers ?? 0,
       expiring: customer?.expiring ?? 0,
-      grace: customer?.grace ?? 0,
       suspended: customer?.suspended ?? 0,
       overdue: invoices?.overdue ?? 0,
       overduePaisa: invoices?.overduePaisa ?? 0,

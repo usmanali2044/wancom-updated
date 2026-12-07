@@ -33,6 +33,10 @@ describe('Verified billing-first support', () => {
         updateMany: jest.fn(async ({ data }) => { row = { ...row, ...data, revision: row.revision + 1 }; return { count: 1 }; }),
       },
     };
+    Object.assign(db, {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 3 }]),
+      $transaction: async (work: (tx: typeof db) => unknown) => work(db),
+    });
     const billing = { getSupportBilling: jest.fn().mockResolvedValue(summary) };
     const service = new SupportService(db as any, billing as any);
     const field = jest.spyOn(service as any, 'field').mockResolvedValue([]);
@@ -41,7 +45,7 @@ describe('Verified billing-first support', () => {
   it('checks a network complaint without billing keywords and emits an honest service notice without calling the paused model', async () => {
     const { service, billing, field } = fixture();
     const result = await service.create(3, { text: 'My internet is not working', key: 'network' });
-    expect(billing.getSupportBilling).toHaveBeenCalledWith(3, false, false);
+    expect(billing.getSupportBilling).toHaveBeenCalledWith(3, true, false);
     expect(result.paymentRequired).toBe(true);
     expect(result.aiStatus).toBe('unknown');
     expect(result.messages.at(-1)).toMatchObject({ source: 'notice', content: expect.stringContaining('Please pay') });
@@ -55,17 +59,25 @@ describe('Verified billing-first support', () => {
     db.customer.findUnique.mockResolvedValue({ status: 'active' });
     billing.getSupportBilling.mockResolvedValue({ ...summary, currentlyDuePkr: 0, supportSuspensions: [] });
     const result = await service.send(3, 4, { text: 'Still not working', key: 'second' });
-    expect(result.paymentRequired).toBe(false); expect(triage).toHaveBeenCalledTimes(1);
+    expect(result.paymentRequired).toBe(false); expect(result.state).toBe('awaiting_assignment');
   });
   it('keeps technical support available when billing is down without inferring non-payment', async () => {
     const { service, billing } = fixture();
     billing.getSupportBilling.mockRejectedValue(new Error('offline'));
-    await service.create(3, { text: 'Internet is down', key: 'down' });
-    expect((triage as jest.Mock).mock.calls[0][2]).toEqual({ billing: { status: 'unavailable' } });
+    const ticket = await service.create(3, { text: 'Internet is down', key: 'down' });
+    expect(ticket.state).toBe('awaiting_assignment');
   });
   it('does not stop an active customer even if an old invoice still has a suspension flag', async () => {
-    const { service } = fixture('active');
+    const { service, field } = fixture('active');
     const result = await service.create(3, { text: 'Internet is down', key: 'active' });
-    expect(result.paymentRequired).toBe(false); expect(triage).toHaveBeenCalledTimes(1);
+    expect(result.paymentRequired).toBe(false);
+    expect(result.state).toBe('awaiting_assignment');
+    expect(field).toHaveBeenCalledWith('assign', { ticketId: result.id });
+    expect(triage).not.toHaveBeenCalled();
   });
+});
+
+test('recognizes the current overdue reason as well as older suspension history', () => {
+  expect(verifiedPaymentHold({ status: 'suspended' }, { ...detail, reason: 'Payment overdue for invoice INV-1' },
+    { supportSuspensions: [{ invoiceNumber: 'INV-1' }] })).toBe(true);
 });

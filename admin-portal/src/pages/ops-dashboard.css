@@ -49,7 +49,7 @@
 .ops-tile[data-kind="suspended"][data-problem="true"] strong { color: var(--ops-down); }
 .ops-tile[aria-pressed="true"] { background: color-mix(in srgb, var(--teal) 8%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 28%, transparent); color: var(--ink); }
 .ops-panel { min-width: 0; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
-.ops-lines { grid-column: 1; }
+.ops-lines { grid-column: 1 / -1; }
 .ops-panel header { align-items: flex-end; margin-bottom: 8px; }
 .ops-panel header p { display: flex; align-items: baseline; gap: 8px; }
 .ops-panel header strong { font: 600 26px/1 "IBM Plex Sans Condensed", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -62,11 +62,7 @@
 .ops-bar { fill: color-mix(in srgb, var(--teal) 78%, white); }
 .ops-bar-partial { fill: color-mix(in srgb, var(--teal) 18%, transparent); stroke: var(--teal); stroke-width: 1.2; stroke-dasharray: 2 2; }
 .ops-bar-focus { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .45; }
-.ops-prior, .ops-up { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 4 3; }
-.ops-down { fill: none; stroke: var(--teal); stroke-width: 1.8; }
-.ops-area { fill: color-mix(in srgb, var(--teal) 12%, transparent); stroke: none; }
-.ops-hair { stroke: var(--line); stroke-width: 1; }
-.ops-dot { fill: var(--teal); }
+.ops-prior { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 4 3; }
 .ops-tip {
   position: absolute; top: 8px; transform: translateX(-50%);
   display: grid; gap: 1px; min-width: 92px; padding: 8px 10px;
@@ -78,8 +74,8 @@
 .ops-chips span { display: inline-flex; align-items: baseline; gap: 6px; }
 .ops-chips strong, .ops-rank strong, .ops-queues strong, .ops-spec dd, .ops-sheet-count { font-variant-numeric: tabular-nums; }
 .ops-legend { margin-left: auto; }
-.ops-swatch-line, .ops-swatch-prior, .ops-swatch-today, .ops-swatch-up { display: inline-block; width: 16px; height: 0; margin-right: 4px; border-top: 2px solid var(--teal); }
-.ops-swatch-prior, .ops-swatch-up { border-top-style: dashed; border-top-color: var(--muted); }
+.ops-swatch-line, .ops-swatch-prior, .ops-swatch-today { display: inline-block; width: 16px; height: 0; margin-right: 4px; border-top: 2px solid var(--teal); }
+.ops-swatch-prior { border-top-style: dashed; border-top-color: var(--muted); }
 .ops-swatch-today { width: 8px; height: 8px; border: 1px dashed var(--teal); background: color-mix(in srgb, var(--teal) 18%, transparent); }
 .ops-rank { list-style: none; margin: 0; padding: 0; }
 .ops-rank li + li { border-top: 1px solid var(--line); }

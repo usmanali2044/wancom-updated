@@ -32,7 +32,7 @@
 .branch-report-context { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; font-size: 13px; }
 .branch-report-context span { color: var(--branch-muted); font-variant-numeric: tabular-nums; }
 
-.branch-report-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.branch-report-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .branch-report-metric, .branch-report-panel { background: var(--branch-surface); border: 1px solid var(--branch-line); border-radius: 13px; min-width: 0; }
 .branch-report-metric { padding: 15px; display: grid; align-content: start; gap: 12px; }
 .branch-report-metric-icon {

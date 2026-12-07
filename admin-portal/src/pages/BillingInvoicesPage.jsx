@@ -25,11 +25,10 @@ export function BillingInvoicesPage() {
       <OpsLedger tiles={[
         { id: 'total', label: 'Invoices', value: formatCount(query.data.total), baseline: status || city ? 'in this filter' : 'all cities' },
         { id: 'page', label: 'On this page', value: formatCount((query.data.items || []).length) },
-        { id: 'due', label: 'Balance on page', value: `Rs ${formatCount((query.data.items || []).reduce((sum, invoice) => sum + Number(invoice.balanceDue || 0), 0))}`, baseline: 'this page only' },
       ]}/>
       <section className="ops-board">
       <FilterBar groups={[
-        { label: 'Status', value: status, onChange: setStatus, options: [{ value: '', label: 'All' }, ...['issued', 'partial', 'paid', 'overdue', 'void'].map((item) => ({ value: item, label: item[0].toUpperCase() + item.slice(1) }))] },
+        { label: 'Status', value: status, onChange: setStatus, options: [{ value: '', label: 'All' }, ...['issued', 'paid', 'overdue'].map((item) => ({ value: item, label: item[0].toUpperCase() + item.slice(1) }))] },
         { label: 'City', value: city, onChange: setCity, options: [{ value: '', label: 'All' }, ...['Islamabad', 'Karachi', 'Rawalpindi'].map((item) => ({ value: item, label: item }))] },
       ]}/>
       <div className="table-wrap">

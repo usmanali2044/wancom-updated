@@ -1,5 +1,4 @@
 import { NetworkService } from '../network/network.service';
-import { serviceAccessDeadline } from '../network/service-access';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomerStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -96,13 +95,10 @@ export class InternalBillingService {
     return { ...safe, applied };
   }
 
-  async renewalApplied(customerId: number, body: { invoiceId?: number; expiresAt?: string; reason?: string; graceDays?: number }) {
+  async renewalApplied(customerId: number, body: { invoiceId?: number; expiresAt?: string; reason?: string }) {
     const invoiceId = body.invoiceId || null;
     const requestedExpiry = body.expiresAt ? new Date(body.expiresAt) : null;
     if (requestedExpiry && !Number.isFinite(requestedExpiry.getTime())) throw new BadRequestException('Invalid expiry');
-    if (body.graceDays !== undefined && (!Number.isInteger(body.graceDays) || body.graceDays < 0 || body.graceDays > 30)) {
-      throw new BadRequestException('Billing grace must be between 0 and 30 days');
-    }
     const customer = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customerId} FOR UPDATE`;
       const before = await tx.customer.findUnique({ where: { id: customerId }, include: { package: true, connectionRequest: true, radiusProfile: { select: { customerId: true } } } });
@@ -116,13 +112,13 @@ export class InternalBillingService {
       }
 
       const now = new Date();
-      const base = before.expiresAt && serviceAccessDeadline(before.expiresAt, before.billingGraceDays) > now
+      const base = before.expiresAt && before.expiresAt > now
         ? before.expiresAt
         : now;
       const expiresAt = requestedExpiry ?? new Date(base.getTime() + (before.package?.durationMonths || 1) * 30 * 86400000);
       const updated = await tx.customer.update({
         where: { id: customerId },
-        data: { status: 'active', expiresAt, billingGraceDays: body.graceDays },
+        data: { status: 'active', expiresAt, billingGraceDays: 0 },
       });
       if (firstActivation) {
         await tx.connectionRequest.update({ where: { id: connection.id }, data: { activatedAt: now } });
@@ -165,7 +161,6 @@ export class InternalBillingService {
       subscriptionId: row.packageId ? `${row.id}-${row.packageId}` : null,
       status: row.status,
       expiresAt: row.expiresAt,
-      billingGraceDays: row.billingGraceDays ?? 3,
       package: row.package
         ? {
             id: row.package.id,

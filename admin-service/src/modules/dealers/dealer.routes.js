@@ -1,8 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { decryptDealerCnic, encryptDealerCnic } from '../../lib/dealer-cnic.js';
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { optionalPhoneNumber, phoneNumber } from '../../lib/phone.js';
+import { sendDealerWelcome } from '../../mail/manager-welcome.js';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { audit } from '../../lib/audit.js';
 import { prisma } from '../../lib/prisma.js';
@@ -18,7 +20,7 @@ const dealerRecord = (row) => ({ ...row, cnic: decryptDealerCnic(row.cnic) });
 const dealerCnic = z.string().trim().regex(/^(?:\d{13}|\d{5}-\d{7}-\d)$/, 'Enter a 13-digit CNIC')
   .transform((value) => value.replace(/^(\d{5})-?(\d{7})-?(\d)$/, '$1-$2-$3'));
 const schema = z.object({
-  code: z.string().min(3).max(30), businessName: z.string().min(2).max(200), ownerName: z.string().min(2).max(200), phone: phoneNumber,
+  code: z.string().trim().min(3).max(30).optional(), businessName: z.string().min(2).max(200), ownerName: z.string().min(2).max(200), phone: phoneNumber,
   whatsapp: optionalPhoneNumber, email: z.string().email().optional().nullable(), cnic: dealerCnic.optional().nullable(), address: z.string().optional().nullable(), city: z.enum(cities),
   parentDealerId: z.number().int().positive().optional().nullable(), commissionType: z.enum(['percentage', 'flat']).default('percentage'), commissionValue: z.coerce.number().min(0),
   creditLimit: z.coerce.number().min(0).default(0), dueDateDay: z.coerce.number().int().min(1).max(28).default(10), status: z.enum(['active', 'warning', 'hold', 'suspended', 'disabled']).default('active'),
@@ -49,14 +51,18 @@ dealerRouter.post('/', requirePermission('dealers', 'manage'), asyncHandler(asyn
   const login = access ? { email: access.email, username: access.username, name: body.ownerName,
     passwordHash: await bcrypt.hash(access.password, 12), role: 'dealer_owner', createdBy: req.user.id } : null;
   const row = await prisma.$transaction(async (tx) => {
-    const dealer = await tx.dealer.create({ data: { ...body, cnic: encryptDealerCnic(body.cnic), code: body.code.toUpperCase(),
+    const dealer = await tx.dealer.create({ data: { ...body, cnic: encryptDealerCnic(body.cnic), code: body.code?.toUpperCase() ?? 'DLR-' + randomBytes(12).toString('hex').toUpperCase(),
       isSubDealer: Boolean(body.parentDealerId), ...(login ? { staff: { create: login } } : {}),
       paymentPolicy: { create: { monthlyDueAmount: 0, dueDateDay: body.dueDateDay, creditLimit: body.creditLimit } },
     }, include: dealerInclude });
     await audit(req, 'dealer.created', 'dealer', dealer.id, { code: dealer.code, city: dealer.city }, tx);
     return dealer;
   });
-  res.status(201).json(dealerRecord(row));
+  const welcomeEmail = access
+    ? await sendDealerWelcome({ role: 'dealer_owner', status: 'active', name: row.ownerName,
+      username: access.username, email: access.email, businessName: row.businessName }, access.password, req.log)
+    : { status: 'not_applicable' };
+  res.status(201).json({ ...dealerRecord(row), welcomeEmail });
 }));
 
 dealerRouter.patch('/:id', requirePermission('dealers', 'manage'), asyncHandler(async (req, res) => {
@@ -108,14 +114,9 @@ dealerRouter.get('/:id/isp-payments', requirePermission('dealers', 'read'), asyn
   res.json(await prisma.dealerIspPayment.findMany({ where: { dealerId: id }, orderBy: { createdAt: 'desc' } }));
 }));
 
-dealerRouter.post('/:id/isp-payments', requirePermission('dealers', 'read'), asyncHandler(async (req, res) => {
-  const dealerId = Number(req.params.id);
-  if (dealerRoles.includes(req.user.role)) return res.status(403).json({ message: 'Submit payment against a bandwidth bill in the Dealer Portal' });
-  const body = z.object({ amount: z.coerce.number().positive(), paymentMethod: z.enum(['bank_transfer', 'cash', 'cheque']), bankName: z.string().max(100).optional(), transactionRef: z.string().max(200).optional(), paymentDate: z.string(), forMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(), notes: z.string().optional() }).parse(req.body);
-  const row = await prisma.dealerIspPayment.create({ data: { dealerId, paymentRef: `DIP-${Date.now()}-${dealerId}`, amount: body.amount, paymentMethod: body.paymentMethod, bankName: body.bankName, transactionRef: body.transactionRef, paymentDate: new Date(body.paymentDate), forMonth: body.forMonth, notes: body.notes } });
-  await audit(req, 'dealer.payment_submitted', 'dealer_isp_payment', row.id, { dealerId, amount: body.amount });
-  res.status(201).json(row);
-}));
+dealerRouter.post('/:id/isp-payments', requirePermission('dealers', 'read'), (_req, res) => {
+  res.status(409).json({ message: 'Payment must be submitted against a bandwidth bill in the Dealer Portal' });
+});
 
 dealerRouter.patch('/isp-payments/:paymentId/verify', requirePermission('dealers', 'verify_payment'), asyncHandler(async (req, res) => {
   const body = z.object({ status: z.enum(['verified', 'rejected']), rejectionReason: z.string().optional() }).parse(req.body);
@@ -127,15 +128,23 @@ dealerRouter.patch('/isp-payments/:paymentId/verify', requirePermission('dealers
   if (payment.bandwidthBillId) return res.json(await reviewBandwidthPayment(req, payment, body));
   if (payment.verificationStatus !== 'pending') return res.status(400).json({ message: 'This dealer payment has already been processed' });
   const row = await prisma.$transaction(async (tx) => {
-    const updated = await tx.dealerIspPayment.update({ where: { id: payment.id }, data: { verificationStatus: body.status, rejectionReason: body.status === 'rejected' ? body.rejectionReason : null, verifiedBy: req.user.id, verifiedAt: new Date() } });
+    await tx.$queryRaw`SELECT id FROM dealers WHERE id = ${payment.dealerId} FOR UPDATE`;
+    const changed = await tx.dealerIspPayment.updateMany({
+      where: { id: payment.id, verificationStatus: 'pending' },
+      data: { verificationStatus: body.status, rejectionReason: body.status === 'rejected' ? body.rejectionReason : null, verifiedBy: req.user.id, verifiedAt: new Date() },
+    });
+    if (!changed.count) throw Object.assign(new Error('This dealer payment has already been processed'), { status: 409 });
     if (body.status === 'verified') {
-      const dealer = await tx.dealer.findUnique({ where: { id: payment.dealerId } });
+      const dealer = await tx.dealer.findUniqueOrThrow({ where: { id: payment.dealerId } });
+      if (dealer.outstandingDues.lte(0) || !dealer.outstandingDues.eq(payment.amount)) {
+        throw Object.assign(new Error('Payment must cover the full outstanding dealer balance'), { status: 409 });
+      }
       const before = Number(dealer.walletBalance);
       const after = before + Number(payment.amount);
       await tx.dealer.update({ where: { id: dealer.id }, data: { walletBalance: after, outstandingDues: Math.max(0, Number(dealer.outstandingDues) - Number(payment.amount)), lastPaymentDate: payment.paymentDate, lastPaymentAmount: payment.amount, status: 'active', statusReason: null } });
       await tx.dealerWalletTransaction.create({ data: { dealerId: dealer.id, type: 'isp_payment', amount: payment.amount, balanceBefore: before, balanceAfter: after, referenceType: 'dealer_isp_payment', referenceId: String(payment.id), description: `Verified ISP payment ${payment.paymentRef}` } });
     }
-    return updated;
+    return tx.dealerIspPayment.findUniqueOrThrow({ where: { id: payment.id } });
   });
   await audit(req, `dealer.payment_${body.status}`, 'dealer_isp_payment', row.id, { dealerId: payment.dealerId });
   res.json(row);

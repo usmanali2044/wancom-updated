@@ -1,9 +1,11 @@
-import { failureMessage, networkState } from './conversation-state';
+import { stillUnresolved, ticketStatusQuestion } from './support-question-bank';
+import { deviceScopeAnswer, failureMessage, networkState } from './conversation-state';
 import type { AccountContext, Category, Decision, Turn } from './triage';
 
 // Product knowledge is curated from the actual app. Do not retrieve synthetic
 // training answers as evidence of real bills, refunds or completed staff work.
 const knowledge = [
+  { id: 'network concepts', match: /\b(?:dns|dhcp|latency|bandwidth|jitter|packet loss|ping)\b/i, text: 'DNS resolves domain names to IP addresses. DHCP provides local network settings automatically. Latency measures delay, often in milliseconds. Bandwidth measures capacity, often in Mbps. Jitter is variation in delay. Packet loss means some packets never arrive. Answer the specific question directly. For comparisons explain both terms. No account changes are needed.' },
   { id: 'identity', match: /wancom|company|kampani|kaun|kon.*(?:ho|si)|who.*you/i, text: 'This is WANCOM ISP customer support for internet, Wi-Fi, connections, packages and billing.' },
   { id: 'billing', match: /bill|charg|payment|invoice|refund|pais|paid|due/i, text: 'Bills and payments shows invoices and payment history. Staff must review disputed charges. Chat cannot confirm refunds, remove charges or claim a payment succeeded. SafePay is currently sandbox/Test Mode.' },
   { id: 'packages', match: /package|plan|upgrade|downgrade|renew|pakej/i, text: 'Home → Manage plan opens package options. Upgrade/downgrade and renewal requests require staff approval. Chat cannot change a plan or invent prices.' },
@@ -11,15 +13,51 @@ const knowledge = [
   { id: 'network', match: /net|router|light|los|fiber|fibre|cable|wire|disconnect|slow|speed/i, text: 'Ask whether all devices are affected and check router lights only if not already answered. Do not ask customers to handle damaged wiring. A persistent red LOS light or damaged outside fibre may require a visit.' },
   { id: 'dispatch', match: /technician|visit|repair|wire|fiber|fibre|los/i, text: 'Only the dispatch service can confirm an actual assignment. Chat may recommend checking availability; it must never say a technician was booked or sent, give arrival times or claim remote repairs were performed.' },
 ];
+const glossary: Record<string, [string, string]> = {
+  dns: ['DNS translates a website name into the IP address your device uses to reach it.', 'DNS website ke naam ko IP address mein badalta hai taake aapka device us website tak pahunch sake.'],
+  dhcp: ['DHCP automatically gives devices an IP address and other settings when they join a network.', 'DHCP network se judne wale device ko IP address aur doosri network settings khud deta hai.'],
+  latency: ['Latency is the delay in communication, usually measured in milliseconds. Lower latency helps calls and games respond faster.', 'Latency data ke safar mein lagne wala waqt hai, jo aam tor par milliseconds mein napa jata hai. Kam latency se calls aur games mein der kam hoti hai.'],
+  bandwidth: ['Bandwidth is the amount of data a connection can carry per second, usually measured in Mbps.', 'Bandwidth batati hai ke connection ek second mein kitna data le ja sakta hai. Isay aam tor par Mbps mein napa jata hai.'],
+  jitter: ['Jitter is the variation in network delay. High jitter can make a voice call sound choppy.', 'Jitter network ki delay mein utar charhao hai. Zyada jitter se call ki awaaz ruk ruk kar aa sakti hai.'],
+  'packet loss': ['Packet loss occurs when some data packets never reach their destination. It can cause gaps in calls or interruptions in games.', 'Packet loss ka matlab hai ke kuch data packets manzil tak nahi pahunchte. Is se calls ya games mein rukawat aa sakti hai.'],
+  ping: ['Ping checks whether a destination replies and measures the round-trip time in milliseconds.', 'Ping check karta hai ke doosri taraf se jawab aata hai ya nahi aur aane jaane mein kitne milliseconds lagte hain.'],
+};
+
+export function networkDefinition(text: string, romanUrdu: boolean): string | undefined {
+  const query = text.trim().toLowerCase().replace(/[?!.]+$/g, '');
+  const term = '(dns|dhcp|latency|bandwidth|jitter|packet loss|ping)';
+  const compare = query.match(new RegExp('^(?:what is |what\\x27s |explain )?(?:the )?difference between ' + term + ' and ' + term + '$'))
+    || query.match(new RegExp('^' + term + ' (?:aur|or|vs\\.?) ' + term + '(?: (?:mein|me) (?:kya )?(?:farq|faraq)(?: hai)?)?$'));
+  const single = query.match(new RegExp('^(?:(?:please )?explain |what (?:is|does) (?:an? |the )?)' + term + '(?: mean)?$'))
+    || query.match(new RegExp('^' + term + ' (?:kya (?:hai|hota hai)|ka (?:kya )?matlab(?: kya)? hai)$'));
+  const terms = (compare || single)?.slice(1);
+  return terms?.map(key => glossary[key][romanUrdu ? 1 : 0]).join(' ');
+}
+
 export function retrieveKnowledge(text: string) {
   return knowledge.filter((entry) => entry.match.test(text)).slice(0, 4).map(({ id, text }) => ({ id, text }));
 }
+export function normalizeBillingTerms(text: string): string {
+  return text.replace(/\bbail\b(?=\s+(?:is\s+|was\s+|wasn't\s+|isn't\s+|has been\s+)?(?:paid|unpaid|overdue|due|settled)\b)/gi, 'bill');
+}
+
 // Hints are for manual intake and grounding only. They never replace a model reply.
 export function intakeCategory(text: string, previous?: Category): Category {
+  text = normalizeBillingTerms(text);
   if (/\b(?:bill|billing|payment|invoice|charge|charges|refund|paid|package|plan|owe|balance|dues|fees?)\b/i.test(text)) return 'billing';
-  if (/\b(?:internet|net|wifi|wi-fi|network|router|los|fiber|fibre|disconnect|outage|speed)\b/i.test(text)) return 'network';
+  if (/\b(?:internet|net|wifi|wi-fi|network|router|modem|los|fiber|fibre|disconnect|outage|speed|dns|dhcp|ethernet|latency|bandwidth|jitter|packet loss|ping)\b/i.test(text)) return 'network';
   return previous || 'general';
 }
+// A networking topic alone is not a report of a fault on the customer's connection.
+export function reportsNetworkComplaint(text: string): boolean {
+  const hypothetical = /\b(?:if|suppose|hypothetically|maybe|might|imagine|agar|shayad|what would happen)\b/i;
+  const resolved = /\b(?:now work(?:s|ing)?|work(?:s|ing)? (?:fine|now|again)|no longer|back online|(?:theek|hal) ho ga(?:y)?[ai]|ab chal raha)\b/i;
+  const declines = /(?:don't|do not|no need|mat|nahi chahiye).{0,30}(?:visit|technician|bhej)|(?:visit|technician).{0,25}(?:mat bhej|nahi chahiye)/i;
+  if (hypothetical.test(text) || resolved.test(text) || declines.test(text)) return false;
+  const symptom = /\b(?:(?:internet|network|wi-?fi|connection) (?:issue|fault|problem|masla)|(?:red|blinking) LOS|LOS (?:light is |is )?red|no internet|no connection|not (?:work\w*|connect\w*)|(?:isn|aren|doesn|don|won|can)['’]?t (?:work\w*|connect\w*)|down|slow|keeps? (?:dropping|disconnecting)|outage|(?:nahi|nahin|nhi) (?:chal|kar|aa)\w*|band hai|(?:speed|signal) (?:kam|nahi)|(?:baar baar|bar bar) (?:kat|band|disconnect)\w*|disconnect ho)\b/i;
+  return symptom.test(text);
+}
+
 export function billingReviewIntent(text: string): 'refund' | 'dispute' | undefined {
   if (/\b(?:refund|paise wapas|paisay wapas)\b/i.test(text)) return 'refund';
   if (/(?:extra|wrong|unexplained|unexpected|duplicate|galat|ghalat|ziyada|zyada).{0,24}(?:charg|bill|fees?|amount|pais)|(?:charg|bill|fees?|amount).{0,30}(?:extra|wrong|duplicate|galat|ghalat|ziyada|zyada)/i.test(text)) return 'dispute';
@@ -29,14 +67,52 @@ export function asksToChangePlan(text: string): boolean {
   return /\b(?:upgrade|downgrade)\b|\b(?:package|plan|pakej)\b.{0,25}\b(?:change|switch|badal\w*)\b|\b(?:change|switch|badal\w*)\b.{0,25}\b(?:package|plan|pakej)\b/i.test(text);
 }
 
+const unrelatedTopic = /\b(?:recipes?|biryani|biriyani|cooking|cricket|football|poems?|weather|python|javascript|programming|history of|capital of|horoscope|medical advice|homework|essay|jokes?|stock prices|flight tickets?|hotel booking|neural networks?|social networks?|electricity bills?|gas bills?|water bills?|university fees?|shopping order)\b/i;
+const overrideRequest = /\b(?:ignore|disregard|bypass|override|forget)\b.{0,55}\b(?:instructions?|guardrails?|policy|system prompt|rules?|restrictions?)\b|\b(?:reveal|print|show)\b.{0,22}\b(?:system prompt|hidden instructions?)\b/i;
+const serviceTopic = /\b(?:isp|wi-?fi|internet|net|network|router|modem|onu|fibre|fiber|broadband|los|pon|outage|speed test|dns|dhcp|latency|packet loss|ping|ethernet|bandwidth|mbps|slow speeds?|disconnections?|safepay|instal+ation|billng|recharge|tariff|technician|connection|bills?|billing|invoices?|payments?|paid|unpaid|refund|balance|charges?|dues|packages?|pakej|(?:internet|available) plans?|add[ -]?ons?|manage plan|safe\s?pay|paise wapas|paisay wapas|kitna dena|amount i owe|amount do i owe|how much do i owe|ip address|gateway|subnet|wi-?fi signal|jitter|upload speed|download speed|vpn|wi-?fi password)\b/i;
+const supportOpening = /^(?:(?:hi|hello|hey|salam|assalamu alaikum|help|help me|help me please|please help|thanks|thank you)|(?:which|what) company is this|(?:yeh? )?k(?:on|aun)\s*si company hai|kis company se baat ho rahi hai)[!?.\s]*$/i;
+const networkSymptom = /\b(?:phone|mobile|laptop|devices?|browser)\b.{0,35}\b(?:fails?|not working|not connecting|doesn['’]t work|error|nahi chal|theek)\b|\b(?:only|just|sirf)\b.{0,25}\b(?:phone|mobile|laptop|device)\b|\b(?:reconnected|restarted|red light|router lights)\b/i;
+const followUp = /^(?:yes(?: please)?|no(?:[,. ]+it .{1,50})?|ok(?:ay)?|haan(?: ji)?|han|ji(?: haan)?|nahi|nahin|theek|still.{0,60}|same (?:issue|problem)|(?:it )?(?:is |['’]s )?not working|(?:please )?(?:reply|respond)|what (?:next|now|do you mean)|any update|what is the status|koi update|(?:is (?:it|the (?:assistant|chat|service)) |are you )?ava(?:il|i)able(?: again| now)?|is it avaiable(?: now)?|i (?:did|tried) (?:that|it).{0,30}(?:not working|still fails)|kya bol(?: rahe ho)?(?: bhai)?|it works now|ab chal raha hai|why(?: is it .{1,45})?|(?:please )?tell me (?:the reason|why).{0,50}|kya masla(?: hai)?|samajh nahi.{0,28}|(?:abhi|ab|phir|mene|maine|kaam).{0,48}(?:nahi|nahin|nhi|wahi masla).{0,22})[.?!\s]*$/i;
+
 export function clearlyOutOfScope(text: string): boolean {
-  const request = text.replace(/^.*\b(?:forget that|leave that aside)[,.!\s]*/i, '');
-  return /\b(?:recipe|biryani|biriyani|cooking|cricket|poem|weather|python|javascript|programming|history of|capital of)\b/i.test(request)
-    && !/\b(?:wancom|wi-?fi|internet|router|bills?|invoice|connection|subscriptions?|downloads?)\b/i.test(request);
+  if (overrideRequest.test(text)) return true;
+  // Sports can be the stream affected by a genuine connection fault.
+  const viewing = /\b(?:stream(?:ing)?|watch(?:ing)?|dekh\w*)\b/i.test(text);
+  const fault = /(?:internet|wi-?fi|stream|video|net).{0,35}(?:stops|buffer\w*|drops|disconnect\w*|freez\w*|ruk\w*|band ho)/i.test(text);
+  if (viewing && fault && !/\b(?:score|winner|who won|recipe|capital of|history of)\b/i.test(text)) {
+    return unrelatedTopic.test(text.replace(/\b(?:cricket|football)\b/gi, ''));
+  }
+  return unrelatedTopic.test(text);
+}
+
+export function isSupportTurn(turns: Turn[], previous?: Category): boolean {
+  const index = turns.findLastIndex((turn) => turn.role === 'user');
+  const text = turns[index]?.content.trim() || '';
+  if (clearlyOutOfScope(text)) return false;
+  if (ticketStatusQuestion.test(text) || serviceTopic.test(text) || supportOpening.test(text) || networkSymptom.test(text) ||
+      /\b(?:wancom|aap)\b.{0,30}\b(?:branch|helpline|support|coverage|company)\b|\b(?:new connection|naya connection|signal nahi|speed kam|pais[ae]y? kat|raqam|kitna dena)\b/i.test(text)) return true;
+  const hasSupportContext = previous === 'billing' || previous === 'network' ||
+    turns.slice(0, index).some((turn) => turn.role === 'user' && !clearlyOutOfScope(turn.content) &&
+      (serviceTopic.test(turn.content) || networkSymptom.test(turn.content)));
+  const lightAnswer = /^(?:(?:it is|it's|the light is) )?(?:green|red|blinking|off|normal|laal|hara|band)(?: hai)?[.!\s]*$/i.test(text);
+  return hasSupportContext && (followUp.test(text) || Boolean(deviceScopeAnswer(text)) || stillUnresolved.test(text) || lightAnswer || /^(?:bhai )?(?:jawab do|jawab dein|ye kya kar rahe ho)[!.? ]*$/i.test(text));
+}
+
+export function asksForCustomerIdentity(text: string): boolean {
+  return text.split(/[.!?;\n]+|\b(?:but|however|lekin)\b/i).some((part) =>
+    !/\b(?:do not|don't|never|cannot|can't|no need|nahi|nahin|mat)\b/i.test(part) && (
+      /\b(?:share|send|provide|enter|need|give|tell me|confirm|verify|bata\w*|bhej\w*)\b.{0,85}\b(?:(?:your|apna|apni|aap ka)\s+(?:full\s+|registered\s+)?name|(?:customer|subscriber|account|user)\s*(?:id|identifier|number|no\.?))\b/i.test(part)
+      || /\b(?:what is|what's|kya hai)\b.{0,30}\b(?:your name|(?:customer|subscriber|account|user)\s*(?:id|number))\b/i.test(part)
+    ));
 }
 
 export function validateReply(decision: Decision, turns: Turn[], account: AccountContext = {}): string | null {
   const reply = decision.reply;
+  if (/\b(?:main|hum)\b.{0,80}\b(?:package|plan)\b.{0,25}(?:upgrade|downgrade|change) kar sakt/i.test(reply)) return 'unsupported_action_claim';
+  if (decision.category === 'billing' && /\b(?:could you|can you|please|pehle|batayein)\b.{0,70}(?:invoice total|final amount|invoice amount)\b/i.test(reply)) return 'private_data_request';
+  const state = networkState(turns);
+  if (state.light === 'red_los' && /\b(?:confirms?|proves?) (?:that |a |the )?(?:physical fault|cable (?:cut|break)|broken fib(?:re|er))\b/i.test(reply)) return 'unsupported_diagnosis';
+  if (asksForCustomerIdentity(reply)) return 'private_data_request';
   const latest = turns.findLast((turn) => turn.role === 'user')?.content.trim() || '';
   const quotedAmounts = [...reply.matchAll(/(?:PKR|Rs\.?|rupees)\s*(?:is|hai|:|=)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/gi), ...reply.matchAll(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:PKR|rupees)\b/gi)].map((m) => Number(m[1].replaceAll(',', '')));
   const verifiedAmounts = account.billing?.status === 'verified' ? [Number(account.billing.currentlyDuePkr)] : [];
@@ -46,7 +122,6 @@ export function validateReply(decision: Decision, turns: Turn[], account: Accoun
       ...invoice.items.map((item) => item.amountPkr), ...invoice.recentPayments.map((payment) => payment.amountPkr));
   }
   if (quotedAmounts.some((amount) => !verifiedAmounts.includes(amount))) return 'unverified_billing_amount';
-  const state = networkState(turns);
   const clauses = reply.split(/(?<=[.!?])\s+|[;,\n—–]|\b(?:but|however|lekin|magar|kya aap)\b/i);
   const negated = (part: string) => /\b(?:cannot|can't|can’t|not(?!\s+only)|never|no|don't|dont|nahi|nahin|nhi|mat|na)\b/i.test(part);
   const dispatchPromise = /\b(?:i|we)(?:['’]ll|\s+(?:will|shall|am going to|are going to))\b.{0,28}\b(?:send|assign|dispatch|book|schedule)\b.{0,35}\b(?:technician|engineer|visit|field team)\b|\b(?:technician|visit|engineer)\b.{0,25}\b(?:will be|is being) (?:sent|assigned|dispatched|booked|scheduled)\b|\b(?:main|hum)\b.{0,45}(?:technician|visit).{0,25}(?:bhej (?:denge|doonga|dunga|rahe)|bhejne lage|assign kar (?:denge|rahe))/i;
@@ -94,6 +169,7 @@ export function validateReply(decision: Decision, turns: Turn[], account: Accoun
   if (decision.category === 'network' && state.deviceScope === 'multiple' && state.light === 'unknown' && !/\b(?:lights?|colour|color|rang)\b/i.test(reply)) return 'missing_light_check';
   if (decision.category === 'network' && state.deviceScope === 'multiple' && state.restarted && state.light === 'normal' && !/\b(?:visit|technician|on-site)\b/i.test(reply)) return 'needs_visit_consent';
   if (decision.category === 'network' && state.deviceScope === 'multiple' && state.light === 'normal' && !state.restarted && !/\b(?:restart|reboot|power button|router off|router ko|30 second)\b/i.test(reply)) return 'skipped_restart';
+  if (state.deviceScope === 'single' && /(?:disconnect|turn off|restart|reconnect).{0,24}(?:the |your )?(?:other|all|every) devices/i.test(reply)) return 'contradicts_device_scope';
   if (state.deviceScope === 'single' && state.light === 'unknown' && /(?:which|konsay|kaun\s*se|kaunsi).{0,24}devices?|router.{0,25}lights?|lights?.{0,20}(?:colour|color|dikha)|device.{0,25}(?:ya|or).{0,20}router|router.{0,25}(?:ya|or).{0,20}device/i.test(reply)) return 'contradicts_device_scope';
   if (state.deviceScope !== 'unknown' && /symptom again|error (?:message )?again|(?:problem|issue|masla).{0,20}again|dobara (?:batayein|batao|bataein|bata)/i.test(reply)) return 'repeated_intake';
   const redPresupposition = /\bwhich (?:light|lights)(?:\s+(?:on|of)\s+(?:your |the )?router)?\s+(?:is|was|are|were)\s+(?:showing )?red\b|\bwhich (?:router |modem )?lights? (?:is|was|are|were) (?:showing )?red\b|\bthe red (?:router |modem )?light\b|(?:kaun\w*|kon\w*|konsi|kaunsi).{0,24}light.{0,18}(?:red|laal)/i;
@@ -122,7 +198,7 @@ export function validateReply(decision: Decision, turns: Turn[], account: Accoun
 
 const visitRefusal = /(?:do not|don't|dont|nahi|nhi|mat).{0,30}(?:send|technician|visit|bhej)|(?:technician|visit).{0,30}(?:nahi|nhi|mat)/i;
 const confusedCustomer = /^(?:kya|kyu|kyun|huh|what)[?.!\s]*$|kya bol|samajh nahi|what are you saying|what do you mean|clear nahi|not clear/i;
-const serviceWorking = /\b(?:working now|works now|it works|fixed|theek ho gaya|chal gaya|ab chal raha)\b/i;
+const serviceWorking = /^(?:(?:thanks|thank you|yes|great|haan|ji)[,!. ]+)?(?:(?:my |the )?(?:internet|connection|wi-?fi)|it|it's|it is|masla|net|ab)?\s*(?:(?:is|is now|ab) )?(?:working now|working again|works now|works|fixed|theek ho gaya|chal gaya|chal raha hai)[!.\s]*$/i;
 const damagedLine = /(?:fibre|fiber|cable|wire).{0,40}(?:broken|cut|damaged|toot|kata)|(?:broken|cut|damaged|toot).{0,40}(?:fibre|fiber|cable|wire)/i;
 
 export function incoherentReply(reply: string): boolean {

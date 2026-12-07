@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, CalendarClock, CircleDollarSign, Clock, UsersRound, WifiOff } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, CircleDollarSign, UsersRound, WifiOff } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../components/LoadingState.jsx';
 import { api } from '../lib/api.js';
@@ -17,7 +17,6 @@ const dayDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeri
 
 const detailKinds = {
   expiring: { label: 'Expiring soon', empty: 'No subscriptions expire in the next seven days.' },
-  grace: { label: 'In grace period', empty: 'No subscribers are currently in their grace period.' },
   suspended: { label: 'Suspended', empty: 'No activated subscribers are suspended.' },
   overdue: { label: 'Overdue invoices', empty: 'There are no unpaid invoices past their due date.' },
 };
@@ -80,7 +79,7 @@ function BranchComparison({ rows, onSelect, canCompare }) {
       <table className="branch-report-table">
         <thead><tr>
           <th scope="col">Branch</th><th scope="col">Subscribers</th><th scope="col">Expiring soon</th>
-          <th scope="col">In grace</th><th scope="col">Suspended</th><th scope="col">Overdue invoices</th><th scope="col">Overdue balance</th>
+          <th scope="col">Suspended</th><th scope="col">Overdue invoices</th><th scope="col">Overdue balance</th>
         </tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}>
           <th scope="row">
@@ -88,7 +87,7 @@ function BranchComparison({ rows, onSelect, canCompare }) {
             <small>{row.city} · {row.code}{row.isActive ? '' : ' · Inactive'}</small>
           </th>
           <td>{number.format(row.subscribers)}</td><td>{number.format(row.expiring)}</td>
-          <td>{number.format(row.grace)}</td><td>{number.format(row.suspended)}</td>
+          <td>{number.format(row.suspended)}</td>
           <td>{number.format(row.overdue)}</td><td>{amount(row.overduePaisa)}</td>
         </tr>)}</tbody>
       </table>
@@ -119,7 +118,7 @@ function ReviewTable({ report, kind, setKind, page, setPage, query }) {
           <thead><tr>
             <th scope="col">Customer</th><th scope="col">Branch</th>
             {invoice ? <><th scope="col">Invoice</th><th scope="col">Due date (PKT)</th><th scope="col">Balance</th></> : <>
-              <th scope="col">Paid expiry (PKT)</th>{kind === 'grace' && <th scope="col">Grace ends (PKT)</th>}
+              <th scope="col">Paid expiry (PKT)</th>
             </>}
           </tr></thead>
           <tbody>{data.items.map((row) => <tr key={row.id}>
@@ -129,7 +128,7 @@ function ReviewTable({ report, kind, setKind, page, setPage, query }) {
               <td><Link to={`/billing/invoices/${row.id}`}>{row.invoiceNumber}</Link></td>
               <td>{timestamp(row.dueAt)}</td><td>{amount(row.overduePaisa)}</td>
             </> : <>
-              <td>{timestamp(row.expiresAt)}</td>{kind === 'grace' && <td>{timestamp(row.graceUntil)}</td>}
+              <td>{timestamp(row.expiresAt)}</td>
             </>}
           </tr>)}</tbody>
         </table>
@@ -207,7 +206,6 @@ export function BranchBillingReportPage() {
       <div className="branch-report-metrics">
         <Metric label="Subscribers" value={number.format(data.totals.subscribers)} note="Active, expired and suspended" icon={UsersRound}/>
         <Metric label="Expiring soon" value={number.format(data.totals.expiring)} note="Next seven calendar days" icon={CalendarClock} tone="teal"/>
-        <Metric label="In grace period" value={number.format(data.totals.grace)} note="Paid expiry has passed" icon={Clock} tone="amber"/>
         <Metric label="Suspended" value={number.format(data.totals.suspended)} note="Suspended subscriber accounts" icon={WifiOff} tone="red"/>
         <Metric label="Overdue balance" value={amount(data.totals.overduePaisa)}
           note={`${number.format(data.totals.overdue)} overdue ${data.totals.overdue === 1 ? 'invoice' : 'invoices'}`} icon={CircleDollarSign} tone="amber"/>

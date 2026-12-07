@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { InternalServiceGuard } from './internal-service.guard';
 
-type DetailKind = 'expiring' | 'grace' | 'suspended';
+type DetailKind = 'expiring' | 'suspended';
 type ReportInput = {
   branchIds: number[];
   dealerId?: number | null;
@@ -27,13 +27,11 @@ export class BranchBillingController {
         input.branchIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
         (input.dealerId != null && (!Number.isSafeInteger(input.dealerId) || input.dealerId < 1)) ||
         !Number.isFinite(now.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowEnd <= now ||
-        (input.kind && !['expiring', 'grace', 'suspended'].includes(input.kind))) {
+        (input.kind && !['expiring', 'suspended'].includes(input.kind))) {
       throw new BadRequestException('Invalid branch report scope or date range');
     }
 
-    const graceUntil = Prisma.sql`DATE_ADD(c.expires_at, INTERVAL COALESCE(c.billing_grace_days, 3) DAY)`;
     const expiring = Prisma.sql`c.status = 'active' AND c.expires_at > ${now} AND c.expires_at < ${windowEnd}`;
-    const inGrace = Prisma.sql`c.status = 'active' AND c.expires_at <= ${now} AND ${graceUntil} > ${now}`;
     const suspended = Prisma.sql`c.status = 'suspended'`;
     const dealerScope = input.dealerId === null ? Prisma.sql`AND c.dealer_id IS NULL`
       : input.dealerId === undefined ? Prisma.empty : Prisma.sql`AND c.dealer_id = ${input.dealerId}`;
@@ -49,13 +47,13 @@ export class BranchBillingController {
     if (input.kind) {
       const page = input.page ?? 1;
       if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new BadRequestException('Invalid page');
-      const criteria = { expiring, grace: inGrace, suspended }[input.kind];
+      const criteria = { expiring, suspended }[input.kind];
       const order = input.kind === 'suspended' ? Prisma.sql`c.full_name, c.id` : Prisma.sql`c.expires_at, c.id`;
       const pageSize = 20;
       const [items, count] = await this.prisma.$transaction([
         this.prisma.$queryRaw`
           SELECT c.id, c.branch_id AS branchId, c.full_name AS customerName,
-                 c.expires_at AS expiresAt, ${graceUntil} AS graceUntil
+                 c.expires_at AS expiresAt
           FROM customers c WHERE ${scope} AND (${criteria})
           ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
         `,
@@ -67,9 +65,9 @@ export class BranchBillingController {
     }
 
     const [branches, trend] = await this.prisma.$transaction([
-      this.prisma.$queryRaw<{ branchId: number; subscribers: bigint; expiring: bigint; grace: bigint; suspended: bigint }[]>`
+      this.prisma.$queryRaw<{ branchId: number; subscribers: bigint; expiring: bigint; suspended: bigint }[]>`
         SELECT c.branch_id AS branchId, COUNT(*) AS subscribers, COUNT(CASE WHEN ${expiring} THEN 1 END) AS expiring,
-               COUNT(CASE WHEN ${inGrace} THEN 1 END) AS grace, COUNT(CASE WHEN ${suspended} THEN 1 END) AS suspended
+               COUNT(CASE WHEN ${suspended} THEN 1 END) AS suspended
         FROM customers c WHERE ${scope} GROUP BY c.branch_id
       `,
       this.prisma.$queryRaw<{ day: string; count: bigint }[]>`
@@ -79,8 +77,8 @@ export class BranchBillingController {
       `,
     ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return {
-      branches: branches.map(({ branchId, subscribers, expiring, grace, suspended }) => ({
-        branchId, subscribers: Number(subscribers), expiring: Number(expiring), grace: Number(grace), suspended: Number(suspended),
+      branches: branches.map(({ branchId, subscribers, expiring, suspended }) => ({
+        branchId, subscribers: Number(subscribers), expiring: Number(expiring), suspended: Number(suspended),
       })),
       trend: trend.map(({ day, count }) => ({ day, count: Number(count) })),
     };

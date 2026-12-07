@@ -355,7 +355,7 @@ export class CustomersService {
 
   config() {
     return {
-      whatsappNumber: process.env.WHATSAPP_NUMBER || '923001234567',
+      whatsappNumber: process.env.WHATSAPP_NUMBER || '923009048696',
       brand: 'WANCOM',
       supportHours: '24/7',
     };

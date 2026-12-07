@@ -57,7 +57,7 @@ export class ConnectionsService {
 
   async submit(input: {
     submissionKey: string; fullName: string; email: string; phone: string; address: string;
-    cnic: string; latitude: number; longitude: number; notes?: string;
+    cnic: string; latitude: number | null; longitude: number | null; notes?: string;
     city: string; dealerId: number | null; branchId: number; areaId: number; areaName: string; packageId: number;
   }) {
     const identity = customerIdentity(input.email);

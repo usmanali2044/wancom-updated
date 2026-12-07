@@ -1,5 +1,5 @@
 import { PhoneInput } from '../../components/PhoneInput.jsx';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, UserPlus } from 'lucide-react';
 import { api } from '../../lib/api.js';
@@ -10,10 +10,18 @@ import { useAuthStore } from '../../stores/authStore.js';
 import { OpsLedger } from '../../components/OpsLedger.jsx';
 import { formatCount } from '../opsModel.js';
 import { FilterBar } from '../../components/FilterBar.jsx';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { RegisterTechnician, TechnicianAccessPanel } from '../TechnicianRegistration.jsx';
+import '../field-workspace.css';
+
+const roleLabels = { admin: 'Admin', manager: 'Manager', technician: 'Technician' };
+const profileLink = (id) => id ? '/technician-jobs?profile=' + id : '/technician-jobs';
 
 export function StaffDirectory({ mode }) {
-  const [showCreate, setShowCreate] = useState(false);
+  const [createRole, setCreateRole] = useState('');
+  const [registrationBusy, setRegistrationBusy] = useState(false);
+  const [emailTarget, setEmailTarget] = useState(null);
+  const emailPanel = useRef(null);
   const [managerTarget, setManagerTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [creationNotice, setCreationNotice] = useState(null);
@@ -21,13 +29,31 @@ export function StaffDirectory({ mode }) {
   const [roleFilter, setRoleFilter] = useState('');
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.staff);
+  const navigate = useNavigate();
+  const managerOnly = mode === 'managers';
+  const branchManager = me.role === 'manager';
+  const createRoles = branchManager ? ['technician'] : managerOnly ? ['manager']
+    : me.role === 'super_admin' ? ['admin', 'manager', 'technician'] : ['manager', 'technician'];
   const staff = useQuery({ queryKey: ['staff'], queryFn: async () => (await api.get('/staff')).data });
-  const locations = useQuery({ queryKey: ['locations'], queryFn: async () => (await api.get('/locations')).data });
+  const locations = useQuery({
+    queryKey: ['locations'], queryFn: async () => (await api.get('/locations')).data, enabled: !branchManager,
+  });
+  const profiles = useQuery({
+    queryKey: ['field-profiles'], queryFn: async () => (await api.get('/technician-jobs/profiles')).data,
+    enabled: createRole === 'technician' || Boolean(emailTarget),
+  });
+  useEffect(() => {
+    if (emailTarget) emailPanel.current?.focus();
+  }, [emailTarget]);
+  const viewRecord = (id) => navigate(profileLink(id));
+  const refreshStaff = () => Promise.all(['staff', 'field-profiles', 'technician-jobs'].map((key) =>
+    queryClient.invalidateQueries({ queryKey: [key] })));
   const rows = (staff.data || []).filter((row) => mode === 'managers' ? row.role === 'manager' : !roleFilter || row.role === roleFilter);
   const roleChoices = [
     ...(me.role === 'super_admin' ? [{ value: 'super_admin', label: 'Super Admin' }, { value: 'admin', label: 'Admins' }] : []),
     { value: 'manager', label: 'Managers' }, { value: 'technician', label: 'Technicians' },
-    { value: 'finance', label: 'Finance' }, { value: 'noc', label: 'NOC' }, { value: 'support', label: 'Support' },
+    ...[{ value: 'finance', label: 'Finance' }, { value: 'noc', label: 'NOC' }, { value: 'support', label: 'Support' }]
+      .filter(({ value }) => staff.data?.some((row) => row.role === value)),
   ];
 
   const statusChange = useMutation({
@@ -41,21 +67,54 @@ export function StaffDirectory({ mode }) {
     onError: (error) => setStatusNotice({ failed: true, text: error.response?.data?.errors?.[0]?.message || error.response?.data?.message || 'Could not update account status. Please try again.' }),
   });
 
+  function staffCreated(created) {
+    setCreateRole('');
+    const status = created.welcomeEmail?.status;
+    const failed = ['failed', 'not_configured'].includes(status);
+    const role = created.role === 'admin' ? 'Admin' : 'Manager';
+    setCreationNotice({ failed, text: status === 'sent'
+      ? `${role} account created. Welcome email sent to ${created.email}.`
+      : failed ? `${role} account created. Welcome email delivery failed.`
+        : 'Staff account created.' });
+    void queryClient.invalidateQueries({ queryKey: ['staff'] });
+  }
+
   return <>
     <PageHeader
       eyebrow="Access control"
       title={mode === 'managers' ? 'Managers' : 'Staff users'}
-      description={mode === 'managers' ? 'Assign WANCOM branch managers to locations with configured coverage.' : 'Find staff by role and review their portal access. Register and manage technicians in Technician jobs.'}
-      actions={<button className="primary" onClick={() => setShowCreate(true)}><UserPlus size={17}/>Add {mode === 'managers' ? 'manager' : 'staff user'}</button>}
+      description={branchManager ? 'Register technicians for your branch and review their portal access.'
+        : managerOnly ? 'Assign WANCOM branch managers to locations with configured coverage.' : 'Find staff by role, register technicians and manage portal access.'}
+      actions={!createRole && <button className="primary" type="button" onClick={() => {
+        setEmailTarget(null);
+        setCreationNotice(null);
+        setCreateRole(createRoles[0]);
+      }}><UserPlus size={17}/>{branchManager ? 'Register technician' : managerOnly ? 'Add manager' : 'Add staff user'}</button>}
     />
     {creationNotice && <div className={creationNotice.failed ? 'form-error' : 'panel'} role="status">{creationNotice.text}</div>}
     {statusNotice && <div className={statusNotice.failed ? 'form-error' : 'panel'} role={statusNotice.failed ? 'alert' : 'status'}>{statusNotice.text}</div>}
+    {createRole && <section className="panel field-profile" aria-label="Staff registration">
+      <div className="panel-heading"><h2>{branchManager ? 'Technician registration' : managerOnly ? 'Add manager' : 'Add staff user'}</h2>
+        <button className="ghost" type="button" disabled={registrationBusy} onClick={() => setCreateRole('')}>Close</button></div>
+      {createRoles.length > 1 && <label>Role<select disabled={registrationBusy} value={createRole} onChange={(event) => setCreateRole(event.target.value)}>
+        {createRoles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
+      </select></label>}
+      {createRole === 'technician' ? profiles.isPending ? <LoadingState/> : profiles.isError ? <ErrorState error={profiles.error}/> :
+        <RegisterTechnician {...profiles.data} branchManager={branchManager ? me : null} onBusyChange={setRegistrationBusy} onSaved={refreshStaff} onViewRecord={viewRecord}/>
+        : <StaffForm key={createRole} role={createRole} locations={locations.data || []} onBusyChange={setRegistrationBusy} onSaved={staffCreated}/>}
+    </section>}
+    {emailTarget && <section className="panel field-profile" aria-label="Technician access email" ref={emailPanel} tabIndex={-1}>
+      <button className="ghost" type="button" onClick={() => setEmailTarget(null)}>Close access email</button>
+      {profiles.isPending ? <LoadingState/> : profiles.isError ? <ErrorState error={profiles.error}/> :
+        <TechnicianAccessPanel key={emailTarget} initialId={emailTarget} onViewRecord={viewRecord}
+          people={profiles.data.people.filter((person) => !branchManager || person.managerId === me.id)}/>}
+    </section>}
     {staff.data && <OpsLedger tiles={[
       { id: 'people', label: mode === 'managers' ? 'Managers' : 'Staff', value: formatCount(rows.length) },
       { id: 'active', label: 'Active', value: formatCount(rows.filter((row) => row.status === 'active').length) },
       { id: 'disabled', label: 'Disabled', value: formatCount(rows.filter((row) => row.status !== 'active').length), problem: rows.some((row) => row.status !== 'active') },
     ]}/>}
-    {mode !== 'managers' && <FilterBar groups={[{ label: 'Role', value: roleFilter, onChange: setRoleFilter, options: [{ value: '', label: 'All roles' }, ...roleChoices] }]}/>}
+    {!(managerOnly || branchManager) && <FilterBar groups={[{ label: 'Role', value: roleFilter, onChange: setRoleFilter, options: [{ value: '', label: 'All roles' }, ...roleChoices] }]}/>}
     {staff.isLoading ? <LoadingState/> : staff.error ? <ErrorState error={staff.error}/> :
       <div className="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Locations</th><th>Status</th><th>Actions</th></tr></thead><tbody>
         {rows.map((row) => <tr key={row.id}>
@@ -64,7 +123,13 @@ export function StaffDirectory({ mode }) {
           <td>{row.locations.map((entry) => entry.location.name).join(', ') || (row.role === 'technician' ? 'See technician record' : 'All / not scoped')}</td>
           <td><StatusBadge value={row.status}/></td>
           <td><div style={{ display: 'flex', gap: 8 }}>
-            {row.role === 'technician' ? <Link className="ghost" to="/technician-jobs">Manage technician</Link> : <button className="ghost" type="button" disabled={row.id === me.id || statusChange.isPending}
+            {row.role === 'technician' ? <>
+              <Link className="ghost" to={profileLink(row.technician?.id)}>View technician</Link>
+              {row.technician && row.status === 'active' && <button className="ghost" type="button" disabled={registrationBusy} onClick={() => {
+                setCreateRole('');
+                setEmailTarget(row.technician.id);
+              }}>Access email</button>}
+            </> : <button className="ghost" type="button" disabled={row.id === me.id || statusChange.isPending}
               aria-busy={statusChange.isPending && statusChange.variables?.id === row.id}
               onClick={() => statusChange.mutate(row)}>{statusChange.isPending && statusChange.variables?.id === row.id ? 'Saving…' : row.status === 'active' ? 'Disable' : 'Enable'}</button>}
             {row.role === 'manager' && <button className="ghost" type="button" onClick={() => setManagerTarget(row)}>Assign location</button>}
@@ -74,16 +139,6 @@ export function StaffDirectory({ mode }) {
         </tr>)}
         {!rows.length && <tr><td colSpan={5}>No staff accounts match this role.</td></tr>}
       </tbody></table></div>}
-    {showCreate && <StaffForm managerOnly={mode === 'managers'} actorRole={me.role} locations={locations.data || []} onClose={() => setShowCreate(false)} onSaved={(created) => {
-      setShowCreate(false);
-      const status = created.welcomeEmail?.status;
-      const failed = ['failed', 'not_configured'].includes(status);
-      setCreationNotice({ failed, text: status === 'sent'
-        ? `Manager account created. Welcome email sent to ${created.email}.`
-        : failed ? 'Manager account created, but the welcome email was not sent. Do not create the account again. Check the email configuration and provide the login details to the manager.'
-          : 'Staff account created.' });
-      queryClient.invalidateQueries({ queryKey: ['staff'] });
-    }}/>}
     {managerTarget && <ManagerAssignment staff={managerTarget} locations={locations.data || []} onClose={() => setManagerTarget(null)}
       onSaved={() => { setManagerTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
     {deleteTarget && <DeleteStaffDialog staff={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); queryClient.invalidateQueries({ queryKey: ['staff'] }); }}/>}
@@ -113,16 +168,12 @@ function DeleteStaffDialog({ staff, onClose, onDeleted }) {
   </form></div>;
 }
 
-function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
-  const [form, setForm] = useState({ username: '', name: '', email: '', phone: '', employeeCode: '', password: '', role: managerOnly || actorRole === 'admin' ? 'manager' : 'admin', dealerId: null, allowedBranchIds: [], locationIds: [] });
+function StaffForm({ role, locations, onBusyChange, onSaved }) {
+  const [form, setForm] = useState({ username: '', name: '', email: '', phone: '', password: '', allowedBranchIds: [], locationIds: [] });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const invalidPhone = Boolean(form.phone && !/^[0-9]{11}$/.test(form.phone));
-  const superRoles = ['admin','manager','finance','noc','support'];
-  const adminRoles = ['manager','finance','noc','support'];
-  const roles = actorRole === 'super_admin' ? superRoles : adminRoles;
-  function toggle(id) { setForm({ ...form, locationIds: form.locationIds.includes(id) ? form.locationIds.filter((value) => value !== id) : [...form.locationIds, id] }); }
   async function submit(event) {
     event.preventDefault();
     if (pending.current || invalidPhone || !event.currentTarget.reportValidity()) return;
@@ -134,9 +185,10 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
     }
     pending.current = true;
     setSaving(true);
+    onBusyChange(true);
     setError('');
     try {
-      const { data } = await api.post('/staff', { ...form, name, username: username || undefined });
+      const { data } = await api.post('/staff', { ...form, role, name, username: username || undefined });
       onSaved(data);
     } catch (failure) {
       const response = failure.response?.data;
@@ -146,10 +198,11 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
     } finally {
       pending.current = false;
       setSaving(false);
+      onBusyChange(false);
     }
   }
-  return <div className="modal-backdrop"><form className="modal" onSubmit={submit}>
-    <div className="panel-heading"><div><span className="eyebrow">Access control</span><h2>New staff user</h2></div><button type="button" className="ghost" onClick={onClose} disabled={saving}>Close</button></div>
+  return <form className="field-profile" onSubmit={submit}>
+    <fieldset className="technician-registration-fields" disabled={saving}>
     <div className="form-grid">
       <label>Name<input required minLength={2} maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })}/></label>
       <label>Username<input minLength={3} maxLength={100} value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })}/></label>
@@ -158,19 +211,15 @@ function StaffForm({ managerOnly, actorRole, locations, onClose, onSaved }) {
         setError('');
         setForm({ ...form, phone: event.target.value });
       }}/>{invalidPhone && <small className="form-error" id="staff-phone-error">Enter exactly 11 digits.</small>}</label>
-      <label>Employee code<input maxLength={50} value={form.employeeCode} onChange={(event) => {
-        setError('');
-        setForm({ ...form, employeeCode: event.target.value });
-      }}/></label>
       <label>Temporary password<input required minLength="8" type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })}/></label>
-      {!managerOnly && <label>Role<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, dealerId: null, allowedBranchIds: [], locationIds: [] })}>{roles.map((role) => <option key={role} value={role}>{role.replaceAll('_',' ')}</option>)}</select></label>}
-      {form.role === 'manager' && <ManagerLocationSelect locations={locations} locationId={form.locationIds[0]}
+      {role === 'manager' && <ManagerLocationSelect locations={locations} locationId={form.locationIds[0]}
         onChange={(location) => setForm({ ...form, locationIds: location ? [location.id] : [], allowedBranchIds: location ? [location.branch.id] : [] })}/>}
     </div>
-    {form.role === 'manager' && <p className="muted">The manager will receive a welcome email with their username, password and portal link at the email address above.</p>}
-    {['support','technician'].includes(form.role) && <fieldset><legend>Assigned locations</legend><div className="check-grid">{locations.map((location) => <label key={location.id}><input type="checkbox" checked={form.locationIds.includes(location.id)} onChange={() => toggle(location.id)}/>{location.name} <small>({location.city || location.name})</small></label>)}</div></fieldset>}
-    {error && <div className="form-error" role="alert">{error}</div>}<button className="primary wide" disabled={saving || invalidPhone}>{saving ? 'Creating staff account…' : 'Create staff account'}</button>
-  </form></div>;
+    </fieldset>
+    <p className="muted">The welcome email sends the username, password and portal link to the email address above.</p>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <button className="primary" disabled={saving || invalidPhone}>{saving ? 'Creating staff account…' : 'Create staff account'}</button>
+  </form>;
 }
 
 

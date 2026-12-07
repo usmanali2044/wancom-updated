@@ -14,13 +14,11 @@ function fixture() {
   const network = { provision: jest.fn() };
   return { tx, db, network, service: new InternalAdminService(db as any, network as any) };
 }
-test('WANCOM customers are created with a null dealer and no network provisioning', async () => {
-  const { tx, network, service } = fixture();
-  const result = await service.createCustomer({ ...input, dealerId: null });
-  expect(result.id).toBe(99);
-  expect(tx.customer.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ dealerId: null, branchId: 7, areaId: 3, city: 'Rawalpindi' }) }));
-  const data = tx.customer.create.mock.calls[0][0].data;
-  expect(data).not.toHaveProperty('nasIp'); expect(data).not.toHaveProperty('framedIp'); expect(data).not.toHaveProperty('radiusProfile');
+test.each([undefined, 'active', 'expired', 'suspended'])('direct WANCOM creation requires a connection application (%s)', async (status) => {
+  const { db, tx, network, service } = fixture();
+  await expect(service.createCustomer({ ...input, dealerId: null, status })).rejects.toThrow('Submit a connection application');
+  expect(db.$transaction).not.toHaveBeenCalled();
+  expect(tx.customer.create).not.toHaveBeenCalled();
   expect(network.provision).not.toHaveBeenCalled();
 });
 test('dealer customer creation retains an explicit valid dealer ID for its separate flow', async () => {

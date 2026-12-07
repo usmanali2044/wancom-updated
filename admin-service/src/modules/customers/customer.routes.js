@@ -184,6 +184,21 @@ customerRouter.post('/', requirePermission('customers', 'create'), asyncHandler(
     throw error;
   }
 
+  if (isWancomOperator(req.user)) {
+    if (!allowedCity(req.user, body.city) || req.user.role === 'manager' && !scopedBranchIds(req.user).includes(body.branchId)) {
+      return res.status(403).json({ message: 'Selected area is outside your assigned branch' });
+    }
+    const { managerId, submissionKey, fullName, email, phone, cnic, address, packageId,
+      latitude, longitude, city, dealerId, branchId, areaId, areaName } = body;
+    const application = { submissionKey, fullName, email, phone, cnic, address, packageId,
+      latitude, longitude, city, dealerId, branchId, areaId, areaName };
+    const { data } = await customerService.post('/connections/submit', application, { timeout: 45000 });
+    if (data.receiptSent !== null) {
+      await audit(req, 'connection.submitted', 'connection', data.reference, { managerId, areaId: body.areaId });
+    }
+    return res.status(201).json(data);
+  }
+
   const response = await customerService.post('/customers', { ...body, actorId: req.user.id });
   await audit(req, 'customer.created', 'customer', response.data.id, {
     city: response.data.city,
